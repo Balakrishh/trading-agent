@@ -127,6 +127,7 @@ Preset fields (`strategy_presets.py`, all defaulted, `same_day_mode="off"`): `sa
 - **Exits** — target / stop act on the first cycle (no 3-cycle debounce: a 0DTE moves too far in 10 minutes); no profit trail; no regime-shift exit (a call debit is often opened against a bearish daily regime); forced close from 15:25 ET as DTE_SAFETY. Alpaca stops SPY 0DTE opening orders at 15:30 ET and auto-liquidates expiring broad-ETF positions from ~15:45 ET, which leaves several cycles to retry a failed close. The generic DTE safety never fires on the expiry day itself — only this rule closes a 0DTE.
 - **Stop cool-down** — a same-day stop does not start the 5-session cool-down for SPY (close rows carry `playbook`; `_stops_from` skips them).
 - **Stage failure** — any exception is logged, recorded with the exception monitor, and the cycle carries on with the regular pipeline.
+- **Entry counter before the entry gates (2026-11-25)** — the stage submits before `_begin_entry_gates` creates the hourly entry counter; `_count_entry` creates it when missing, and the open alert is sent before the count, so a counter error can never swallow the alert.
 - **Early-close days (2026-11-24)** — `effective_close(day, close_et)` caps the forced close at `CLOSE_MARGIN_MIN` (35) minutes before the NYSE close from `calendar_utils.session_close_et`: 12:25 on the Friday after Thanksgiving (13:00 close), so the 12:30 / 14:00 slots never open and a position is closed before the bell. A calendar failure keeps `same_day_close_et`; the pre-market brief shows the day's real close time.
 
 ## 5. Cross-References
@@ -140,4 +141,4 @@ Preset fields (`strategy_presets.py`, all defaulted, `same_day_mode="off"`): `sa
 
 ---
 
-*Last verified against repo HEAD on 2026-11-24.*
+*Last verified against repo HEAD on 2026-11-25.*

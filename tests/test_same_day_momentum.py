@@ -336,3 +336,15 @@ def test_brief_shows_the_half_day_close():
                                   market_state={"state": "DEFENSIVE", "inputs": {"vix": 26.4},
                                                 "gate": {"allowed_strategies": []}}))
     assert "closes by 12:25" in txt
+
+
+def test_stage_counts_entry_before_entry_gates(tmp_path, monkeypatch):
+    """2026-11-25: the real _count_entry ran before _begin_entry_gates
+    created the counter and raised after the order was submitted, so the
+    open alert never went out."""
+    me = _agent(tmp_path, monkeypatch)
+    me._entry_scope_key = lambda tk: "__all__"
+    me._count_entry = TradingAgent._count_entry.__get__(me)
+    res, _ = _run(me)
+    assert res["execution"]["status"] == "submitted"
+    assert len(me.alerts) == 1 and me._entries_by_scope == {"__all__": 1}
