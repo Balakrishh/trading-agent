@@ -2413,9 +2413,25 @@ class TradingAgent:
         if exec_result.get("status") in ("submitted", "dry_run"):
             tickers_with_positions.add(tk)
             self._count_entry(tk)
+            self._same_day_alert(plan, slot)
         return {"ticker": tk, "strategy": plan.strategy_name, "plan_valid": plan.valid,
                 "risk_approved": verdict.approved, "max_loss": plan.max_loss,
                 "expiration": plan.expiration, "execution": exec_result, "playbook": sdm.PLAYBOOK}
+
+    def _same_day_alert(self, plan, slot: str) -> None:
+        """Telegram "position opened" for a same-day entry. The slot goes in
+        the expiration text: the alert dedups on ticker + expiration per
+        day, and up to four same-day SPY entries share one expiry."""
+        try:
+            self._close_alerts.notify_position_opened(
+                ticker=plan.ticker, strategy=plan.strategy_name, regime="same-day momentum",
+                net_credit=float(plan.net_credit or 0.0), max_loss=float(plan.max_loss or 0.0),
+                spread_width=float(plan.spread_width or 0.0),
+                expiration=f"{plan.expiration} ({slot} slot)",
+                short_strikes=", ".join(f"${l.strike:g}" for l in plan.legs if l.action == "sell") or "—",
+                thesis=plan.reasoning)
+        except Exception as exc:  # noqa: skill-34-exempt — alert is best-effort; the order and journal row exist
+            logger.warning("[%s] same-day open alert not sent: %s", plan.ticker, exc)
 
     def _same_day_skip_reason(self, tk: str, vix: Optional[float], side: Optional[str],
                               monitor_results: Dict, balance: float,
