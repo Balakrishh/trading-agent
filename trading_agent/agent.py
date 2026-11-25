@@ -2412,8 +2412,8 @@ class TradingAgent:
                         "contracts": exec_result.get("qty") or 1})
         if exec_result.get("status") in ("submitted", "dry_run"):
             tickers_with_positions.add(tk)
-            self._count_entry(tk)
             self._same_day_alert(plan, slot)
+            self._count_entry(tk)
         return {"ticker": tk, "strategy": plan.strategy_name, "plan_valid": plan.valid,
                 "risk_approved": verdict.approved, "max_loss": plan.max_loss,
                 "expiration": plan.expiration, "execution": exec_result, "playbook": sdm.PLAYBOOK}
@@ -2878,6 +2878,10 @@ class TradingAgent:
         return "__all__"
 
     def _count_entry(self, ticker: str) -> None:
+        # The same-day stage (skill 72) submits before _begin_entry_gates
+        # creates the counter (2026-11-25: AttributeError after a fill).
+        if not hasattr(self, "_entries_by_scope"):
+            self._entries_by_scope = {}
         key = self._entry_scope_key(ticker)
         self._entries_by_scope[key] = self._entries_by_scope.get(key, 0) + 1
 
