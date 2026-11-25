@@ -196,6 +196,9 @@ def _agent(tmp_path, monkeypatch, *, now=datetime(2026, 11, 24, 10, 5), vix=27.0
         _total_risk_state=lambda mr, bal: (0.0, 0.2 * bal),
         _count_entry=lambda tk: None,
     )
+    me.alerts = []
+    me._close_alerts = SimpleNamespace(notify_position_opened=lambda **kw: me.alerts.append(kw))
+    me._same_day_alert = TradingAgent._same_day_alert.__get__(me)
     me._set_trade_risk_pct = lambda pct: (risk_pcts.append(pct), setattr(rm, "max_risk_pct", pct))
     me._same_day_skip_reason = TradingAgent._same_day_skip_reason.__get__(me)
     me.sent, me.risk_pcts = sent, risk_pcts
@@ -217,6 +220,7 @@ def test_stage_buys_in_the_direction_of_the_move(tmp_path, monkeypatch):
     assert sdm.load_state(date(2026, 11, 24)).slots_used == ["10:00"]
     row = me.journal_kb.rows[-1]
     assert row["raw_signal"]["playbook"] == sdm.PLAYBOOK and row["raw_signal"]["prior_vix"] == 27.0
+    assert len(me.alerts) == 1 and me.alerts[0]["expiration"] == "2026-11-24 (10:00 slot)"
     # Same slot, next cycle: no second attempt.
     assert _run(me)[0] is None
 
@@ -235,7 +239,7 @@ def test_stage_put_side(tmp_path, monkeypatch):
 def test_stage_skips(tmp_path, monkeypatch, kw, held, reason):
     me = _agent(tmp_path, monkeypatch, **kw)
     res, _ = _run(me, held)
-    assert res["status"] == "skipped" and reason in res["reason"] and not me.sent
+    assert res["status"] == "skipped" and reason in res["reason"] and not me.sent and not me.alerts
     assert me.journal_kb.rows[-1]["action"] == "skipped_same_day"
 
 
