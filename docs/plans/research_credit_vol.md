@@ -308,3 +308,20 @@ Momentum beat the control at every entry time; 7 of 11 days positive. Two years 
 Caveats: the high-VIX hourly sample is ~40 days in three episodes (2024-08, 2025-04, 2026-11); the model prices options, the replay covers 11 days. The two disagree on the VIX filter — on the real quotes the shipped rule (prior VIX ≥ 25) would have traded 5 of 12 days for about +$28, the big winners (11-16, 11-17, 11-19, +$857) came after VIX closes of 19–25. Kept at 25 (the larger sample); revisit with the QQQ / IWM logs.
 
 Built as skill 72 (`same_day_mode: live` on paper, SPY, ≤1 contract / 1 % of equity, forced close 15:25 ET — Alpaca stops SPY 0DTE opening orders at 15:30 and auto-liquidates from ~15:45). Review after 20 closes; intraday chain logging extended to QQQ and IWM.
+
+## 12. Same-day momentum: the first live week and a move confirmation (2026-11-28)
+
+Live (paper, SPY, 1 contract): 11-25 and 11-27, four fills — −$114 stop, a 708/713 call spread split by a leg-pairing bug (−$90 short + $467 long auto-liquidated at 15:45), −$66 forced close, +$77 target; +$274 in the journal, about −$21 under the rules as designed. Two slots were rejected on a 1–2 cent move (both would have lost). Fixed: complete-plan pairing first (skill 28 §4), $0.03 entry slippage, one position at a time, own hourly limit.
+
+All 14 logged days (2026-11-09 … 11-27, 52 trades, natural fills, live exits; `scripts/research/same_day_confirmation_study.py`):
+
+| split | n | win | avg / $ | total |
+|---|---|---|---|---|
+| prior VIX ≥ 25 | 24 | 46 % | −0.03 | −$225 |
+| prior VIX < 25 | 28 | 68 % | +0.22 | +$989 |
+| last 30 min **agree** with the move since 09:35 | 34 | 68 % | **+0.22** | +$956 |
+| last 30 min disagree | 18 | 39 % | **−0.11** | −$192 |
+
+The confirmation split holds in both regimes (VIX ≥ 25: +0.02 vs −0.18; < 25: +0.45 vs −0.08) and both halves of the sample (11-09 … 18: +0.32 vs −0.14; 11-19 … 27: +0.12 vs −0.07). Move size (0.2 / 0.4 / 0.6 %) and distance from the day's extreme did not separate. The VIX split is the reverse of the two-year model (§11).
+
+Shipped on paper: `same_day_min_vix` 0 (every day) and `same_day_confirm_min` 30 (enter only when the last 30 minutes agree; the 10:00 slot looks back to the 09:35 reference, so it always agrees). The live helpers match the study on all 56 slots. Small sample — review after 20 closes, comparing taken and skipped slots in the replay.

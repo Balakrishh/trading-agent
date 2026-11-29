@@ -3084,6 +3084,12 @@ def _custom_inputs(seed: PresetConfig) -> Dict:
                 float(getattr(seed, "same_day_debit_slippage", 0.03)), 0.01,
                 key="cust_same_day_slip",
                 help="The executor rejects a live debit above planned natural + this.")
+            same_day_confirm = st.number_input(
+                "Confirm minutes (0 = off)", 0, 120,
+                int(getattr(seed, "same_day_confirm_min", 30)), 5,
+                key="cust_same_day_confirm",
+                help="Enter only when the last N minutes moved the same way as the move "
+                     "since 09:35 (research_credit_vol.md §12).")
 
         # ── Macro events + implied vs realized (skill 68) ─────────────
         st.markdown("**Macro events & implied vs realized** *(skill 68 — short premium only)*")
@@ -3385,6 +3391,7 @@ def _custom_inputs(seed: PresetConfig) -> Dict:
         "same_day_close_et":            same_day_close.strip(),
         "same_day_max_risk_pct":        float(same_day_risk),
         "same_day_debit_slippage":      float(same_day_slip),
+        "same_day_confirm_min":         int(same_day_confirm),
         "iron_butterfly_min_pop":       ib_min_pop,
     }
     # Only persist grids when they parse cleanly — silently fall back to

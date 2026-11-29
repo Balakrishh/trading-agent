@@ -47,6 +47,9 @@ class SameDayState:
     day: str                                   # ET date, ISO
     open_ref: Optional[float] = None           # first price at/after 09:35 ET
     slots_used: List[str] = field(default_factory=list)
+    # Append-only (2026-11-28): [HH:MM:SS ET, implied spot] per cycle, for
+    # the move-confirmation check (``price_minutes_ago``).
+    spots: List[List] = field(default_factory=list)
 
 
 def load_state(today: date, path: Optional[Path] = None) -> SameDayState:
@@ -56,7 +59,8 @@ def load_state(today: date, path: Optional[Path] = None) -> SameDayState:
         raw = json.loads(p.read_text())
         if raw.get("day") == today.isoformat():
             return SameDayState(day=raw["day"], open_ref=raw.get("open_ref"),
-                                slots_used=list(raw.get("slots_used") or []))
+                                slots_used=list(raw.get("slots_used") or []),
+                                spots=[list(x) for x in raw.get("spots") or []])
     except FileNotFoundError:
         pass
     except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -91,6 +95,31 @@ def direction(spot: float, ref: Optional[float]) -> Optional[str]:
     if not ref or not spot or spot == ref:
         return None
     return "call" if spot > ref else "put"
+
+
+def price_minutes_ago(spots: Sequence[Sequence], now_et: datetime, minutes: int,
+                      fallback: Optional[float] = None) -> Optional[float]:
+    """The last recorded price at or before ``now_et`` − ``minutes``, else
+    ``fallback`` (the 09:35 reference: the 10:00 slot looks back to 09:30,
+    before any record — the research's first snapshot, research_credit_vol.md
+    §12). Unparseable rows are ignored."""
+    cut = (datetime.combine(now_et.date(), now_et.time()) - timedelta(minutes=int(minutes))).time()
+    past = []
+    for row in spots or []:
+        try:
+            t, p = dtime.fromisoformat(str(row[0])), float(row[1])
+        except (ValueError, TypeError, IndexError):
+            continue
+        if t <= cut:
+            past.append(p)
+    return past[-1] if past else fallback
+
+
+def confirmed(side: Optional[str], spot: float, past: Optional[float]) -> bool:
+    """The last ``same_day_confirm_min`` minutes moved the same way as
+    the move since 09:35 (a flat or unknown recent move does not
+    confirm)."""
+    return side is not None and direction(spot, past) == side
 
 
 def prior_vix_close(today: date,
