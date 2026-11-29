@@ -55,7 +55,7 @@ import os
 from pathlib import PurePath
 from dataclasses import dataclass
 from datetime import datetime, timezone, date, timedelta
-from typing import Iterator, List, Optional, Set
+from typing import Iterator, List, Optional, Sequence, Set
 from zoneinfo import ZoneInfo
 
 logger = logging.getLogger(__name__)
@@ -477,14 +477,19 @@ class JournalReader:
         """UTC times of ``submitted`` rows within the last ``hours``."""
         return [ts for _, ts in self.submissions_since(hours)]
 
-    def submissions_since(self, hours: float = 1.0) -> List[tuple]:
+    def submissions_since(self, hours: float = 1.0,
+                          exclude_playbooks: Sequence[str] = ()) -> List[tuple]:
         """``(ticker, utc_time)`` of ``submitted`` rows within the last
         ``hours`` — the entry-rate limit (``max_new_entries_per_hour``,
-        counted per sector by default) reads these."""
+        counted per sector by default) reads these. Rows whose
+        ``raw_signal.playbook`` is in ``exclude_playbooks`` are left out
+        (same-day entries have their own slots, skill 72)."""
         cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
         out: List[tuple] = []
         for rec in self._iter_rows():
             if rec.get("action") != "submitted":
+                continue
+            if exclude_playbooks and (rec.get("raw_signal") or {}).get("playbook") in exclude_playbooks:
                 continue
             try:
                 ts = datetime.fromisoformat(str(rec.get("timestamp", "")))

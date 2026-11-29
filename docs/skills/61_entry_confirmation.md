@@ -162,6 +162,7 @@ def timing_decision(history: List[Dict[str, float]], required: int,
 - **Consecutive means consecutive.** Candidates are rebuilt every cycle: a ticker skipped for any reason (cap, filter, capitulation, no positive-EV plan) loses its count. A sighting older than 180 s also resets.
 - **Strikes may drift.** Only strategy and expiry must match; the order uses the latest plan and still passes the executor's live-price recheck (credit floor / debit cap).
 - **Entry window.** Counting continues before `no_entry_before_et`; at 09:45 a ticker with a full count can go immediately.
+- **Same-day entries excluded (2026-11-28).** `submitted` rows whose `raw_signal.playbook` is `same_day_momentum` (skill 72) are left out of the hourly count (`submissions_since(1.0, exclude_playbooks=(PLAYBOOK,))`); the playbook has its own fixed slots, and on 2026-11-25 each same-day SPY entry held QQQ / IWM / DIA (same risk group) for an hour.
 - **Hourly limit — per sector by default (2026-10-06).** Counted from the journal's `submitted` rows in the last hour (`JournalReader.submissions_since`, ticker + time) plus in-cycle submissions, bucketed by `sector_for(ticker)`. With the original global count, one AMZN entry held all 9 open tickers for an hour (432 skips, one trade all day); per sector it only holds the other Consumer Discretionary tickers. `entry_rate_scope = "global"` restores one bucket. A limited ticker is skipped before planning (`skipped_entry_rate`, with `scope`) and starts its confirmation count again afterwards.
 - **Restarts.** State is `trade_journal/entry_candidates.json` (atomic temp + rename), because the agent process restarts every cycle.
 - **Entry timing — why ratios.** Strikes can move a grid step between cycles, so raw credit / debit is not comparable; credit ÷ width, reward ÷ risk and debit ÷ mid are. The gap term targets the cost that dominated the first live day (four debit fills $86 over mid).
@@ -181,4 +182,4 @@ def timing_decision(history: List[Dict[str, float]], required: int,
 
 ---
 
-*Last verified against repo HEAD on 2026-10-27.*
+*Last verified against repo HEAD on 2026-11-28.*

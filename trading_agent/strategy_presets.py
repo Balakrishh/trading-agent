@@ -587,6 +587,10 @@ class PresetConfig:
     same_day_close_et:                 str   = "15:25"   # Alpaca: SPY 0DTE opens stop 15:30, auto-liquidation ~15:45
     same_day_max_risk_pct:             float = 0.01
     same_day_max_contracts:            int   = 1
+    # Entry cap above the planned natural debit (2026-11-28): the executor's
+    # live recheck rejected 2 of 6 slots on a 1–2 cent move (11-25 11:00,
+    # 11-27 10:00). 0 = the exact planned natural.
+    same_day_debit_slippage:           float = 0.03
 
     # ------------------------------------------------------------------
     # Convenience
@@ -645,11 +649,12 @@ class PresetConfig:
     def _same_day_tag(self) -> str:
         if self.same_day_mode != "live":
             return ""
-        return (f" • SameDay {self.same_day_ticker} VIX≥{self.same_day_min_vix:g} "
+        vix = f"VIX≥{self.same_day_min_vix:g}" if self.same_day_min_vix > 0 else "any VIX"
+        return (f" • SameDay {self.same_day_ticker} {vix} "
                 f"@{','.join(self.same_day_entry_times_et)} ${self.same_day_width:g} "
                 f"TP{self.same_day_target_pct:.0%}/SL{self.same_day_stop_pct:.0%} "
                 f"close {self.same_day_close_et} ≤{self.same_day_max_contracts}c "
-                f"{self.same_day_max_risk_pct:.1%}")
+                f"{self.same_day_max_risk_pct:.1%} slip ${self.same_day_debit_slippage:.2f}")
 
     def _vol_band_tag(self) -> str:
         tag = "" if self.credit_strike_proximity_exit else " • Credit prox exit off"
@@ -975,6 +980,13 @@ def _coerce_overrides(overrides: Dict) -> Dict:
         v = out.get(k)
         if v is not None and not (isinstance(v, (int, float)) and 0 < float(v) <= 1):
             logger.warning("Invalid %s %r — using the default", k, out.pop(k))
+    slip = out.get("same_day_debit_slippage")
+    if slip is not None and not (isinstance(slip, (int, float)) and 0 <= float(slip) <= 0.25):
+        logger.warning("Invalid same_day_debit_slippage %r — using the default",
+                       out.pop("same_day_debit_slippage"))
+    vix = out.get("same_day_min_vix")
+    if vix is not None and not (isinstance(vix, (int, float)) and 0 <= float(vix) <= 100):
+        logger.warning("Invalid same_day_min_vix %r — using the default", out.pop("same_day_min_vix"))
     from trading_agent.same_day_momentum import valid_hhmm
     times = out.get("same_day_entry_times_et")
     if times is not None and not all(valid_hhmm(t) for t in times):

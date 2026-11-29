@@ -145,11 +145,12 @@ def _leg_ok(c: Dict, max_cents: float, max_pct: float) -> bool:
 
 def build_plan(*, ticker: str, expiration: str, side: str, spot: float,
                contracts: List[Dict], width: float, regime: str = "",
-               max_leg_cents: float = 0.15, max_leg_pct: float = 0.05):
+               max_leg_cents: float = 0.15, max_leg_pct: float = 0.05,
+               slippage: float = 0.0):
     """0DTE debit vertical: buy the strike nearest ``spot``, sell the strike
     nearest ``width`` dollars further out. ``max_debit`` is the natural
-    price at planning (the executor's live recheck keeps the fill inside
-    it). Returns a SpreadPlan, ``valid=False`` with a reason when the
+    price at planning plus ``slippage`` (the executor's live recheck keeps
+    the fill inside it; ``max_loss`` stays at the natural). Returns a SpreadPlan, ``valid=False`` with a reason when the
     chain cannot supply it."""
     from trading_agent.debit_policy import KIND_TO_STRATEGY
     from trading_agent.strategy import SpreadLeg, SpreadPlan
@@ -195,7 +196,8 @@ def build_plan(*, ticker: str, expiration: str, side: str, spot: float,
         legs=[leg(long_c, "buy"), leg(short_c, "sell")],
         spread_width=w, net_credit=-natural, max_loss=round(natural * 100, 2),
         credit_to_width_ratio=round(-natural / w, 4), expiration=expiration,
-        reasoning=reasoning, max_debit=natural, playbook=PLAYBOOK)
+        reasoning=reasoning, max_debit=round(natural + max(0.0, float(slippage)), 2),
+        playbook=PLAYBOOK)
 
 
 def trade_risk_pct(plan, balance: float, max_risk_pct: float, max_contracts: int) -> float:

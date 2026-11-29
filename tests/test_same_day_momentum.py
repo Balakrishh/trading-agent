@@ -338,13 +338,15 @@ def test_brief_shows_the_half_day_close():
     assert "closes by 12:25" in txt
 
 
-def test_stage_counts_entry_before_entry_gates(tmp_path, monkeypatch):
-    """2026-11-25: the real _count_entry ran before _begin_entry_gates
-    created the counter and raised after the order was submitted, so the
-    open alert never went out."""
+def test_stage_alerts_without_the_entry_counter(tmp_path, monkeypatch):
+    """2026-11-25: the stage ran before _begin_entry_gates created the
+    hourly counter and raised after the order was submitted, so the open
+    alert never went out. Since 2026-11-28 the stage does not count toward
+    the hourly limit at all; _count_entry still creates a missing counter."""
     me = _agent(tmp_path, monkeypatch)
-    me._entry_scope_key = lambda tk: "__all__"
-    me._count_entry = TradingAgent._count_entry.__get__(me)
+    me._count_entry = lambda tk: pytest.fail("same-day entries are not rate-limited")
     res, _ = _run(me)
-    assert res["execution"]["status"] == "submitted"
-    assert len(me.alerts) == 1 and me._entries_by_scope == {"__all__": 1}
+    assert res["execution"]["status"] == "submitted" and len(me.alerts) == 1
+    bare = SimpleNamespace(_entry_scope_key=lambda tk: "__all__")
+    TradingAgent._count_entry(bare, "SPY")
+    assert bare._entries_by_scope == {"__all__": 1}

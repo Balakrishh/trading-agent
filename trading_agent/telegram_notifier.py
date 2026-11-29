@@ -263,6 +263,17 @@ class TelegramNotifier:
             "<code>python -m trading_agent.trading_halt resume</code>.",
             channel="error")
 
+    def notify_orphan_legs(self, ticker: str, strategy: str, legs: str,
+                           missing: int) -> bool:
+        """Skill 28 §4 (2026-11-28): a spread legged out — some plan legs
+        are no longer held (one leg closed or never filled)."""
+        return self._send(
+            f"⚠️ <b>{_html_escape(ticker)} legged out</b>\n"
+            f"{_html_escape(strategy)}: {missing} plan leg(s) not held; still holding "
+            f"<code>{_html_escape(legs)}</code>.\n"
+            "The monitor keeps managing what is left; check the position at the broker.",
+            channel="error")
+
     def notify_agent_down(self, reason: str) -> bool:
         """Liveness watchdog (skill 64): the agent stopped cycling in session."""
         return self._send(

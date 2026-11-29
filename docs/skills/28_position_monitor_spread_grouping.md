@@ -1,7 +1,7 @@
 # Position-monitor spread grouping (plan-match-then-infer)
 
 > **One-line summary:** How the position monitor turns a flat list of broker option legs into aggregated spread rows for the dashboard — first by matching each leg's symbol against the trade plan that created it, then by inferring spread structure for any leftover legs.
-> **Source of truth:** [`trading_agent/position_monitor.py:294-373`](../../trading_agent/position_monitor.py)
+> **Source of truth:** [`trading_agent/position_monitor.py:606-750`](../../trading_agent/position_monitor.py)
 > **Phase:** 1  •  **Group:** architecture
 > **Depends on:** `19_journal_schema.md` (state_history retains rejected plans), `00_sdlc_and_conventions.md` (envelope vs inner shape conventions)
 > **Consumed by:** `agent.py:_load_trade_plans` (Stage 1 monitor), `streamlit/live_monitor.py:_load_positions_with_plans` (Open-Positions panel) — both feed it the same flat broker leg list.
@@ -22,64 +22,56 @@ N/A — control flow only. The interesting properties are which-plan-wins (§3) 
 
 ## 3. Reference Python Implementation
 
-### 3.1 The filter that gates which plans may claim legs
+### 3.1 Two passes: full matches first
 
 ```python
-# trading_agent/position_monitor.py:311-335
-for plan in trade_plans:
-    tp = self._extract_inner_plan(plan)
-
-    # ── Skip plans the agent never actually executed ──────────
-    # ``state_history`` retains every plan the chain scanner
-    # emitted that cycle, including rejections (``valid=False``)
-    # and risk-vetoed plans (``risk_verdict.approved=False``).
-    # A rejected plan whose leg symbols partially overlap the
-    # actually-submitted plan would otherwise greedily claim
-    # the shared legs first — splitting a single Iron Condor
-    # into two display rows and double-counting against the
-    # per-ticker position cap. See the 2026-05-15 XLF incident:
-    # 4 rejected plans shared the call wing with the submitted
-    # plan and stole those legs into a phantom spread row.
-    #
-    # Defaults are permissive — missing ``valid`` or missing
-    # ``risk_verdict`` are treated as valid/approved so that
-    # inner-shaped plans (which don't carry risk_verdict) and
-    # older history files (pre-``valid`` field) aren't dropped.
-    if tp.get("valid") is False:
-        continue
-    if isinstance(plan, dict):
-        rv = plan.get("risk_verdict")
-        if isinstance(rv, dict) and rv.get("approved") is False:
-            continue
+# trading_agent/position_monitor.py:733-738
+        for full_pass in (True, False):
+            for plan in trade_plans:
+                spread = self._claim_plan(plan, positions, matched_symbols, held, full_pass)
+                if spread is not None:
+                    spreads.append(spread)
+                    matched_symbols.update(p.symbol for p in spread.legs)
 ```
 
-### 3.2 The match step itself
+Pass 1 claims only plans whose every leg is held and unclaimed; pass 2 lets the remaining plans claim what is left (a legged-out spread), flagged `legs_missing` > 0.
+
+### 3.2 The filter and match step (`_claim_plan`)
 
 ```python
-# trading_agent/position_monitor.py:337-379
-plan_legs = tp.get("legs", [])
-plan_symbols = {leg["symbol"] for leg in plan_legs}
-if not plan_symbols:
-    continue
+# trading_agent/position_monitor.py:632-660
+        if tp.get("valid") is False:
+            return None
+        if isinstance(plan, dict):
+            rv = plan.get("risk_verdict")
+            if isinstance(rv, dict) and rv.get("approved") is False:
+                return None
 
-# Skip plans whose every leg has already been claimed by an
-# earlier matching plan. ``state_history`` typically retains
-# several plan entries with the same leg-symbol set (re-runs,
-# duplicate fills, planner re-emissions); without this guard
-# the same broker spread shows up as N duplicate rows in the
-# dashboard.
-if plan_symbols.issubset(matched_symbols):
-    continue
+        plan_legs = tp.get("legs", [])
+        plan_symbols = {leg["symbol"] for leg in plan_legs}
+        if not plan_symbols:
+            return None
 
-matched_legs = [
-    p for p in positions
-    if p.symbol in plan_symbols and p.symbol not in matched_symbols
-]
-if not matched_legs:
-    continue
-# … (build the SpreadPosition row, then:)
-matched_symbols.update(p.symbol for p in matched_legs)
+        # Skip plans whose every leg has already been claimed by an
+        # earlier matching plan. ``state_history`` typically retains
+        # several plan entries with the same leg-symbol set (re-runs,
+        # duplicate fills, planner re-emissions); without this guard
+        # the same broker spread shows up as N duplicate rows in the
+        # dashboard.
+        if plan_symbols.issubset(matched_symbols):
+            return None
+        if full_only and not (plan_symbols <= held and not plan_symbols & matched_symbols):
+            return None
+
+        matched_legs = [
+            p for p in positions
+            if p.symbol in plan_symbols and p.symbol not in matched_symbols
+        ]
+        if not matched_legs:
+            return None
 ```
+
+Only plans the agent executed may claim legs: `valid=False` (scanner rejection) and `risk_verdict.approved=False` (risk veto) are skipped — see the 2026-05-15 XLF incident in §4. Missing fields default to valid/approved (inner-shaped plans, older history).
 
 ### 3.3 The inference fallback for unmatched legs
 
@@ -108,6 +100,8 @@ spreads.extend(inferred)
 
 - **Duplicate plan entries in `state_history`.** Re-runs and planner re-emissions append a fresh history entry every cycle. Once the first matching plan has claimed all of a plan's symbols, the `plan_symbols.issubset(matched_symbols)` check short-circuits the rest. **Order of iteration matters** — the first plan to reach the match step keeps its economics on the row. After the `valid` filter, the first plan to reach the match is necessarily a real submission, so the displayed economics are correct.
 
+- **Overlapping strikes / legged-out spreads (2026-11-25).** Same-day SPY spreads reuse strikes: the 10:00 plan (buy 703 / sell 708 calls, closed at 10:46) and the 12:30 plan (buy 708 / sell 713) share the 708 call. In the old single pass the older plan claimed the held 708 long alone, so the 12:30 plan got only the 713 short: two one-leg "spreads" — the 713 was stopped out alone (a single-leg buy-to-close), the 708 long's target close was rejected (a one-leg mleg, HTTP 422) and its P&L was outside a $5 spread's range, so the 15:25 forced close skipped it until Alpaca auto-liquidated it at 15:45. Now pass 1 claims only complete plans, so the 12:30 plan gets both legs regardless of plan order; a plan that matches only part of its legs (pass 2) is marked `legs_missing`, logged as "orphan leg(s)" and sent once per ticker per day as an error-channel Telegram alert (`TradingAgent._alert_orphan_legs` → `notify_orphan_legs`, dedup key `orphan_legs`). A same-day position's forced close now runs before the mark-plausibility check (skill 72 §4). Tests: `tests/test_same_day_leg_pairing.py`.
+
 - **Manual/orphan positions outside the agent.** No matching plan → falls through to `_infer_spreads_from_legs`, which produces a row with `origin="inferred"` (vs `origin="trade_plan"` for plan-matched rows). The UI uses this to label inferred rows differently.
 
 - **Plan retention + inferred contract count (2026-10-07).** `trade_plan_<T>.json` keeps the last 200 runs, but a ticker re-planned every cycle (GLD, eligible for a laddered 2nd position) pushed its 2026-10-05 submitted run out in under a day, so the open position fell to the inference path — which left `contracts_open` at 1 for a 2-contract put debit (stop / target at half their levels). Now `executor.trim_plan_history` never evicts a submitted, valid run whose expiration ≥ today − 7 days, and inferred spreads / calendars set `contracts_open` = min |qty| of their legs (`_contracts_of`), the same rule as the plan-matched path.
@@ -121,4 +115,4 @@ spreads.extend(inferred)
 
 ---
 
-*Last verified against repo HEAD on 2026-10-08.*
+*Last verified against repo HEAD on 2026-11-28.*

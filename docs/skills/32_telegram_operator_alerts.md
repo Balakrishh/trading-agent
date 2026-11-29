@@ -175,7 +175,7 @@ def notify_eod_summary(self, *,
 
 Fired once per trading day from the agent's after-hours shutdown path. Only sends when:
 
-- the agent is post-16:00 ET on a weekday (or any time on weekend so Friday's recap goes out)
+- the agent is on an NYSE session day at or after that day's close in ET — 16:00, or 13:00 on a half day (`_eod_session_due`, NYSE calendar via `calendar_utils.session_close_et`; a calendar failure falls back to weekday ≥ 16:00). Weekends and holidays never send: the supervisor wakes the agent every 12 h while the market is shut, and before 2026-11-28 each wake sent an "End-of-Day Summary — Saturday / Sunday / Thanksgiving" recap. On a half day the session itself now ends at the close + 5 min (`market_hours.session_close_boundary`), so the 13:05 exit sends that day's recap — on 2026-11-27 the agent cycled to 16:05 and none went out
 - the dedup helper confirms no `eod_summary` alert has been journalled for this ET trading session (see ET-keyed dedup note below)
 - today's journal contains at least one `submitted` or `closed` row (empty day → no alert)
 
@@ -204,6 +204,7 @@ Renders one red-bordered HTML block listing every stuck ticker with time, strate
 - **The `roll_open_failed` alert is always-on (no dedup).** Unlike the other two, a "close filled but open crashed → position flat" event is a rare emergency. The operator MUST see it every time it happens, even if hypothetically the same position rolled-and-failed twice in one day.
 - **HTML formatting via `parse_mode=HTML`.** Telegram's MarkdownV2 has too many escape rules to be safe across arbitrary error strings. HTML uses `<b>`, `<code>`, `<pre>`; every free-text field (reasons, exception messages, sources, reject reasons) goes through `_html_escape`, because a raw `<` makes Telegram reject the whole message (2026-10-13: the EOD summary failed twice on "ratio 0.2333 < minimum 0.25").
 - **Schwab login reminder (2026-10-13).** `notify_schwab_reauth_due(days_left)` (error channel) fires from the after-close path when the Schwab refresh token has ≤ 2 days left or has expired; deduped per UTC day under ticker `__schwab__`, alert type `schwab_reauth_due`. See skill 16 §4.
+- **Orphan-leg alert (2026-11-28).** `notify_orphan_legs(ticker, strategy, legs, missing)` (error channel) fires when a plan-matched spread has plan legs missing at the broker (`SpreadPosition.legs_missing` > 0, skill 28 §4) — one leg closed or never filled. Sent from Stage 1 by `TradingAgent._alert_orphan_legs`, deduped per ticker per UTC day under alert type `orphan_legs`.
 - **Plain-text resend.** If Telegram still answers HTTP 400 "can't parse entities", `_send` resends once without `parse_mode`, with tags stripped and entities unescaped (`_html_to_plain`). Any other non-200 is not retried.
 - **Dashboard banner is journal-derived, not agent-process-derived.** A dashboard restart, a stopped agent, or a fresh Streamlit reload still sees the banner if the journal carries today's markers. Single source of truth.
 - **Banner suppressed on clean state.** When no `pdt_blocked_today` markers exist and no `close_cooldown_until` is in the future, `_render_stuck_position_banner` returns before emitting any HTML. No empty placeholder, no scrollbar churn.
@@ -218,4 +219,4 @@ Renders one red-bordered HTML block listing every stuck ticker with time, strate
 
 ---
 
-*Last verified against repo HEAD on 2026-10-16.*
+*Last verified against repo HEAD on 2026-11-28.*
