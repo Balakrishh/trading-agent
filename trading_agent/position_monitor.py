@@ -230,6 +230,10 @@ class SpreadPosition:
     # Playbook tag from the trade plan (2026-11-09): "vol_band_put" skips
     # the regime-shift exit (the playbook enters in any trend).
     playbook: str = ""
+    # Append-only (2026-11-28): plan legs not held at the broker. > 0 means
+    # the position legged out (one leg closed or never filled); the agent
+    # alerts on it (skill 28 §4).
+    legs_missing: int = 0
 
 
 def _contracts_of(legs) -> int:
@@ -599,6 +603,110 @@ class PositionMonitor:
             return inner
         return plan
 
+    def _claim_plan(self, plan: Dict, positions: List[PositionSnapshot],
+                    matched_symbols: set, held: set,
+                    full_only: bool) -> Optional[SpreadPosition]:
+        """One plan's spread row from the unclaimed broker legs, or None.
+        ``full_only`` claims only when every plan leg is held and
+        unclaimed; otherwise a partial match is flagged ``legs_missing``."""
+        tp = self._extract_inner_plan(plan)
+
+        # ── Skip plans the agent never actually executed ──────────
+        # ``state_history`` retains every plan the chain scanner
+        # emitted that cycle, including rejections (``valid=False``)
+        # and risk-vetoed plans (``risk_verdict.approved=False``).
+        # A rejected plan whose leg symbols partially overlap the
+        # actually-submitted plan would otherwise greedily claim
+        # the shared legs first — splitting a single Iron Condor
+        # into two display rows and double-counting against the
+        # per-ticker position cap. See the 2026-05-15 XLF incident:
+        # 4 rejected plans shared the call wing with the submitted
+        # plan and stole those legs into a phantom spread row.
+        #
+        # Defaults are permissive — missing ``valid`` or missing
+        # ``risk_verdict`` are treated as valid/approved so that
+        # inner-shaped plans (which don't carry risk_verdict) and
+        # older history files (pre-``valid`` field) aren't dropped.
+        if tp.get("valid") is False:
+            return None
+        if isinstance(plan, dict):
+            rv = plan.get("risk_verdict")
+            if isinstance(rv, dict) and rv.get("approved") is False:
+                return None
+
+        plan_legs = tp.get("legs", [])
+        plan_symbols = {leg["symbol"] for leg in plan_legs}
+        if not plan_symbols:
+            return None
+
+        # Skip plans whose every leg has already been claimed by an
+        # earlier matching plan. ``state_history`` typically retains
+        # several plan entries with the same leg-symbol set (re-runs,
+        # duplicate fills, planner re-emissions); without this guard
+        # the same broker spread shows up as N duplicate rows in the
+        # dashboard.
+        if plan_symbols.issubset(matched_symbols):
+            return None
+        if full_only and not (plan_symbols <= held and not plan_symbols & matched_symbols):
+            return None
+
+        matched_legs = [
+            p for p in positions
+            if p.symbol in plan_symbols and p.symbol not in matched_symbols
+        ]
+        if not matched_legs:
+            return None
+
+        # Extract short-strike prices from the plan for proximity checks
+        short_strikes = [
+            leg["strike"] for leg in plan_legs
+            if leg.get("action") == "sell" and "strike" in leg
+        ]
+
+        net_pl = sum(leg.unrealized_pl for leg in matched_legs)
+
+        # Contract count derivation. All legs of a correctly-filled
+        # spread carry the same |qty|; a partial fill has one leg at
+        # a lower qty. Taking the MIN guards against the partial-
+        # fill case (the position's exposure is bounded by the
+        # smaller side). Skill 44 §4 pins this to a conformance test.
+        contracts_open = max(1, min(
+            abs(leg.qty) for leg in matched_legs if leg.qty
+        )) if matched_legs else 1
+
+        # Submit timestamp — pulled from the trade plan's own
+        # ``timestamp`` field, populated by the executor at submit
+        # time. Falls back to the outer state-history timestamp on
+        # older plan shapes.
+        plan_outer_ts = (
+            plan.get("timestamp", "") if isinstance(plan, dict) else ""
+        )
+        opened_at = str(tp.get("timestamp", "") or plan_outer_ts)
+
+        spread = SpreadPosition(
+            underlying=tp.get("ticker", ""),
+            strategy_name=tp.get("strategy", ""),
+            legs=matched_legs,
+            original_credit=tp.get("net_credit", 0),
+            max_loss=tp.get("max_loss", 0),
+            spread_width=tp.get("spread_width", 0),
+            net_unrealized_pl=net_pl,
+            net_natural_pl=_sum_natural(matched_legs),
+            expiration=tp.get("expiration", ""),
+            short_strikes=short_strikes,
+            origin="trade_plan",
+            contracts_open=contracts_open,
+            opened_at=opened_at,
+            playbook=str(tp.get("playbook", "") or ""),
+        )
+        spread.legs_missing = len(plan_symbols) - len(matched_legs)
+        if spread.legs_missing:
+            logger.warning(
+                "[%s] %s: %d of %d plan leg(s) not held — orphan leg(s) %s",
+                spread.underlying, spread.strategy_name, spread.legs_missing,
+                len(plan_symbols), sorted(p.symbol for p in matched_legs))
+        return spread
+
     def group_into_spreads(self, positions: List[PositionSnapshot],
                            trade_plans: List[Dict]) -> List[SpreadPosition]:
         """
@@ -615,98 +723,19 @@ class PositionMonitor:
         """
         spreads = []
         matched_symbols: set = set()
+        held = {p.symbol for p in positions}
 
-        for plan in trade_plans:
-            tp = self._extract_inner_plan(plan)
-
-            # ── Skip plans the agent never actually executed ──────────
-            # ``state_history`` retains every plan the chain scanner
-            # emitted that cycle, including rejections (``valid=False``)
-            # and risk-vetoed plans (``risk_verdict.approved=False``).
-            # A rejected plan whose leg symbols partially overlap the
-            # actually-submitted plan would otherwise greedily claim
-            # the shared legs first — splitting a single Iron Condor
-            # into two display rows and double-counting against the
-            # per-ticker position cap. See the 2026-05-15 XLF incident:
-            # 4 rejected plans shared the call wing with the submitted
-            # plan and stole those legs into a phantom spread row.
-            #
-            # Defaults are permissive — missing ``valid`` or missing
-            # ``risk_verdict`` are treated as valid/approved so that
-            # inner-shaped plans (which don't carry risk_verdict) and
-            # older history files (pre-``valid`` field) aren't dropped.
-            if tp.get("valid") is False:
-                continue
-            if isinstance(plan, dict):
-                rv = plan.get("risk_verdict")
-                if isinstance(rv, dict) and rv.get("approved") is False:
-                    continue
-
-            plan_legs = tp.get("legs", [])
-            plan_symbols = {leg["symbol"] for leg in plan_legs}
-            if not plan_symbols:
-                continue
-
-            # Skip plans whose every leg has already been claimed by an
-            # earlier matching plan. ``state_history`` typically retains
-            # several plan entries with the same leg-symbol set (re-runs,
-            # duplicate fills, planner re-emissions); without this guard
-            # the same broker spread shows up as N duplicate rows in the
-            # dashboard.
-            if plan_symbols.issubset(matched_symbols):
-                continue
-
-            matched_legs = [
-                p for p in positions
-                if p.symbol in plan_symbols and p.symbol not in matched_symbols
-            ]
-            if not matched_legs:
-                continue
-
-            # Extract short-strike prices from the plan for proximity checks
-            short_strikes = [
-                leg["strike"] for leg in plan_legs
-                if leg.get("action") == "sell" and "strike" in leg
-            ]
-
-            net_pl = sum(leg.unrealized_pl for leg in matched_legs)
-
-            # Contract count derivation. All legs of a correctly-filled
-            # spread carry the same |qty|; a partial fill has one leg at
-            # a lower qty. Taking the MIN guards against the partial-
-            # fill case (the position's exposure is bounded by the
-            # smaller side). Skill 44 §4 pins this to a conformance test.
-            contracts_open = max(1, min(
-                abs(leg.qty) for leg in matched_legs if leg.qty
-            )) if matched_legs else 1
-
-            # Submit timestamp — pulled from the trade plan's own
-            # ``timestamp`` field, populated by the executor at submit
-            # time. Falls back to the outer state-history timestamp on
-            # older plan shapes.
-            plan_outer_ts = (
-                plan.get("timestamp", "") if isinstance(plan, dict) else ""
-            )
-            opened_at = str(tp.get("timestamp", "") or plan_outer_ts)
-
-            spread = SpreadPosition(
-                underlying=tp.get("ticker", ""),
-                strategy_name=tp.get("strategy", ""),
-                legs=matched_legs,
-                original_credit=tp.get("net_credit", 0),
-                max_loss=tp.get("max_loss", 0),
-                spread_width=tp.get("spread_width", 0),
-                net_unrealized_pl=net_pl,
-                net_natural_pl=_sum_natural(matched_legs),
-                expiration=tp.get("expiration", ""),
-                short_strikes=short_strikes,
-                origin="trade_plan",
-                contracts_open=contracts_open,
-                opened_at=opened_at,
-                playbook=str(tp.get("playbook", "") or ""),
-            )
-            spreads.append(spread)
-            matched_symbols.update(p.symbol for p in matched_legs)
+        # Two passes (2026-11-25 incident): first only plans whose every leg
+        # is held and unclaimed, then partial matches for whatever is left.
+        # A single pass let an older same-day plan (703/708 calls, already
+        # closed) claim the long 708 of a newer 708/713 spread, splitting it
+        # into two one-leg rows that each closed on their own.
+        for full_pass in (True, False):
+            for plan in trade_plans:
+                spread = self._claim_plan(plan, positions, matched_symbols, held, full_pass)
+                if spread is not None:
+                    spreads.append(spread)
+                    matched_symbols.update(p.symbol for p in spread.legs)
 
         # ── Inference fallback ──────────────────────────────────────────
         # Anything still in `positions` but not in matched_symbols belongs
@@ -1005,6 +1034,13 @@ class PositionMonitor:
         debit_position = -spread.original_credit * 100 * contracts
         if debit_position <= 0:
             return (ExitSignal.HOLD, "Debit: no recorded debit — holding")
+        if spread.playbook == SAME_DAY_PLAYBOOK:
+            # The forced close needs no mark: a legged-out 0DTE leg's P&L is
+            # "implausible" for the spread, which held it past 15:25 on
+            # 2026-11-25 until Alpaca's auto-liquidation.
+            forced = self._same_day_forced_close(spread)
+            if forced is not None:
+                return forced
         if not self.debit_mark_plausible(spread):
             return (ExitSignal.HOLD,
                     f"Debit: mark ${spread.net_unrealized_pl:.2f} outside the spread's possible "
@@ -1057,11 +1093,9 @@ class PositionMonitor:
                     f"{spread.strategy_name} (expects {expected.value})")
         return (ExitSignal.HOLD, "")
 
-    def _check_same_day_exit(self, spread: SpreadPosition, debit_position: float):
-        """Skill 72: forced close from ``same_day_close_et`` ET (or once the
-        expiry is today-or-past and the clock says so), else stop / target
-        as a share of the debit. No DTE / regime / trail logic — the
-        position never outlives the session."""
+    def _same_day_forced_close(self, spread: SpreadPosition):
+        """Skill 72: DTE_SAFETY from ``same_day_close_et`` ET (earlier on a
+        half day) or once the expiry is past, else None."""
         from zoneinfo import ZoneInfo
         from trading_agent.same_day_momentum import past_close
         now_et = datetime.now(ZoneInfo("America/New_York")).replace(tzinfo=None)
@@ -1071,6 +1105,15 @@ class PositionMonitor:
                     f"Same-day close: {now_et:%H:%M} ET past the forced close ({self.same_day_close_et}, "
                     f"earlier on a half day) — "
                     f"closing the {spread.expiration} position before the end of the session")
+        return None
+
+    def _check_same_day_exit(self, spread: SpreadPosition, debit_position: float):
+        """Skill 72: forced close (``_same_day_forced_close``), else stop /
+        target as a share of the debit. No DTE / regime / trail logic —
+        the position never outlives the session."""
+        forced = self._same_day_forced_close(spread)
+        if forced is not None:
+            return forced
         loss = -spread.net_unrealized_pl
         stop = debit_position * self.same_day_stop_pct
         if loss >= stop > 0:

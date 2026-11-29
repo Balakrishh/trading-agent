@@ -203,6 +203,32 @@ def _root_from_occ(symbol: str) -> str:
     return m.group(1) if m else ""
 
 
+
+def _eod_session_due(now_et: datetime) -> bool:
+    """True when ``now_et`` falls on an NYSE session day at or after its
+    close (13:00 on a half day). Weekends and holidays → False. A calendar
+    failure falls back to "a weekday from 16:00"."""
+    try:
+        from trading_agent.calendar_utils import session_close_et
+        close = session_close_et(now_et.date())
+    except Exception as exc:                                    # noqa: BLE001, skill-34-exempt — fall back to the weekday rule
+        logger.warning("EOD: NYSE calendar unavailable (%s) — weekday 16:00 rule", exc)
+        return now_et.weekday() < 5 and now_et.hour >= 16
+    return close is not None and now_et.time() >= close
+
+
+def _holds_ticker(monitor_results: Dict, ticker: str) -> bool:
+    """Any open position on ``ticker`` left after this cycle's closes.
+    The per-ticker cap set only blocks a ticker at its cap, so the
+    same-day stage (one position at a time, skill 72) checks this too —
+    2026-11-25 14:00 opened while a legged-out SPY call was held."""
+    held = sum(1 for p in (monitor_results or {}).get("positions") or []
+               if p.get("underlying") == ticker)
+    closed = sum(1 for c in (monitor_results or {}).get("closed") or []
+                 if isinstance(c, dict) and c.get("underlying") == ticker
+                 and not c.get("deferred"))
+    return held > closed
+
 class TradingAgent:
     """
     Autonomous defined-risk options agent (credit / debit spreads, calendars,
@@ -1261,6 +1287,7 @@ class TradingAgent:
 
         trade_plans = self._load_trade_plans()
         spreads = self.position_monitor.group_into_spreads(positions, trade_plans)
+        self._alert_orphan_legs(spreads)
         if not spreads:
             logger.info("Could not match positions to any trade plans.")
             return {"total_spreads": 0, "positions": [], "closed": []}
@@ -2178,6 +2205,16 @@ class TradingAgent:
             days_left=round(days_left, 2),
         )
 
+    def _alert_orphan_legs(self, spreads) -> None:
+        """Skill 28 §4: one Telegram alert per ticker per day when a
+        plan-matched spread has legs missing at the broker."""
+        for sp in spreads:
+            if getattr(sp, "legs_missing", 0) > 0:
+                self._send_telegram_alert(
+                    sp.underlying, "orphan_legs", self.telegram.notify_orphan_legs,
+                    strategy=sp.strategy_name, missing=sp.legs_missing,
+                    legs=", ".join(sorted(l.symbol for l in sp.legs)))
+
     def _maybe_send_eod_summary(self) -> None:
         """Fire the end-of-day Telegram recap once per trading day.
 
@@ -2185,8 +2222,10 @@ class TradingAgent:
         sends:
           * when the Telegram alerter is configured (env-gated, same as
             every other notify_*)
-          * AFTER today's market close in ET (post-16:00 weekday, or
-            any time on weekend so Friday's recap goes out)
+          * on an NYSE trading day, AFTER that day's close in ET (16:00,
+            13:00 on a half day) — ``_eod_session_due`` (2026-11-28: the
+            supervisor's 12-hour wake-ups on weekends and holidays sent
+            "End-of-Day Summary — Saturday" recaps)
           * when no eod_summary alert has been journalled for THIS
             ET trading date (dedup helper compares UTC dates, but
             we want ET trading-session uniqueness — see hotfix note)
@@ -2209,9 +2248,7 @@ class TradingAgent:
             now_et = datetime.now(EASTERN)
         except Exception:                                       # noqa: BLE001, skill-34-exempt — timezone unavailable on weird systems; EOD skip is safe
             return
-        is_weekday = now_et.weekday() < 5
-        # Pre-market on weekdays: skip (the day hasn't happened yet).
-        if is_weekday and now_et.hour < 16:
+        if not _eod_session_due(now_et):
             return
         # ET trading session date embedded in the alert_type so the
         # dedup helper (which already matches by alert_type) treats
@@ -2391,7 +2428,8 @@ class TradingAgent:
                               contracts=calls if side == "call" else puts,
                               width=float(pre.same_day_width), regime="same_day",
                               max_leg_cents=float(pre.max_leg_spread_cents),
-                              max_leg_pct=float(pre.max_leg_spread_pct_mid))
+                              max_leg_pct=float(pre.max_leg_spread_pct_mid),
+                              slippage=float(pre.same_day_debit_slippage))
         self._set_trade_risk_pct(sdm.trade_risk_pct(plan, balance, pre.same_day_max_risk_pct,
                                                     pre.same_day_max_contracts))
         verdict = self.risk_manager.evaluate(
@@ -2400,7 +2438,7 @@ class TradingAgent:
             account_buying_power=buying_power)
         logger.info("[%s] same-day %s slot: %s (VIX prior %.1f, %.2f vs ref %.2f)",
                     tk, slot, plan.reasoning if plan.valid else plan.rejection_reason,
-                    vix, spot, st.open_ref)
+                    vix if vix is not None else float("nan"), spot, st.open_ref)
         exec_result = self.executor.execute(verdict)
         self.journal_kb.log_signal(
             ticker=tk, action=str(exec_result.get("status", "unknown")), price=spot,
@@ -2411,9 +2449,10 @@ class TradingAgent:
                         "order_id": exec_result.get("order_id", ""),
                         "contracts": exec_result.get("qty") or 1})
         if exec_result.get("status") in ("submitted", "dry_run"):
+            # Not counted toward the hourly entry limit: the same-day
+            # playbook has its own slots (2026-11-28).
             tickers_with_positions.add(tk)
             self._same_day_alert(plan, slot)
-            self._count_entry(tk)
         return {"ticker": tk, "strategy": plan.strategy_name, "plan_valid": plan.valid,
                 "risk_approved": verdict.approved, "max_loss": plan.max_loss,
                 "expiration": plan.expiration, "execution": exec_result, "playbook": sdm.PLAYBOOK}
@@ -2438,13 +2477,14 @@ class TradingAgent:
                               tickers_with_positions: Set[str]) -> str:
         """Why this slot does not trade, or "" when it may."""
         pre = self.preset
-        if vix is None:
+        floor = float(pre.same_day_min_vix)
+        if floor > 0 and vix is None:
             return "prior VIX close unavailable"
-        if vix < float(pre.same_day_min_vix):
-            return f"prior VIX close {vix:.1f} < {float(pre.same_day_min_vix):g}"
+        if floor > 0 and vix < floor:
+            return f"prior VIX close {vix:.1f} < {floor:g}"
         if side is None:
             return "no move since the 09:35 reference"
-        if tk in tickers_with_positions:
+        if tk in tickers_with_positions or _holds_ticker(monitor_results, tk):
             return "existing position or pending order"
         used, budget = self._total_risk_state(monitor_results, balance)
         if budget - used < balance * float(pre.same_day_max_risk_pct):
@@ -2671,7 +2711,8 @@ class TradingAgent:
         if isinstance(jsonl_path, str) and jsonl_path:
             from trading_agent.journal_reader import JournalReader
             reader = JournalReader(jsonl_path)
-            for tk, _ in reader.submissions_since(1.0):
+            from trading_agent.same_day_momentum import PLAYBOOK as SAME_DAY
+            for tk, _ in reader.submissions_since(1.0, exclude_playbooks=(SAME_DAY,)):
                 self._count_entry(tk)
             self._recent_stops = self._stops_from(reader)
         trading = getattr(getattr(self, "config", None), "trading", None)

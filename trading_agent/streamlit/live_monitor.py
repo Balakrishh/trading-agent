@@ -3055,7 +3055,8 @@ def _custom_inputs(seed: PresetConfig) -> Dict:
                 "Ticker", str(getattr(seed, "same_day_ticker", "SPY")), key="cust_same_day_ticker")
         with sd2:
             same_day_vix = st.slider(
-                "Min prior VIX close", 15.0, 40.0, float(getattr(seed, "same_day_min_vix", 25.0)), 1.0,
+                "Min prior VIX close (0 = every day)", 0.0, 40.0,
+                float(getattr(seed, "same_day_min_vix", 25.0)), 1.0,
                 key="cust_same_day_vix")
             same_day_times = st.text_input(
                 "Entry times ET", ",".join(getattr(seed, "same_day_entry_times_et",
@@ -3078,6 +3079,11 @@ def _custom_inputs(seed: PresetConfig) -> Dict:
             same_day_risk = st.slider(
                 "Max risk per trade (share of equity)", 0.0025, 0.02,
                 float(getattr(seed, "same_day_max_risk_pct", 0.01)), 0.0025, key="cust_same_day_risk")
+            same_day_slip = st.number_input(
+                "Entry slippage $ over planned debit", 0.0, 0.25,
+                float(getattr(seed, "same_day_debit_slippage", 0.03)), 0.01,
+                key="cust_same_day_slip",
+                help="The executor rejects a live debit above planned natural + this.")
 
         # ── Macro events + implied vs realized (skill 68) ─────────────
         st.markdown("**Macro events & implied vs realized** *(skill 68 — short premium only)*")
@@ -3378,6 +3384,7 @@ def _custom_inputs(seed: PresetConfig) -> Dict:
         "same_day_target_pct":          float(same_day_tp_sl[1]),
         "same_day_close_et":            same_day_close.strip(),
         "same_day_max_risk_pct":        float(same_day_risk),
+        "same_day_debit_slippage":      float(same_day_slip),
         "iron_butterfly_min_pop":       ib_min_pop,
     }
     # Only persist grids when they parse cleanly — silently fall back to
