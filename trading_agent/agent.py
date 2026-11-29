@@ -2403,10 +2403,11 @@ class TradingAgent:
         if spot is None:
             logger.info("[%s] same-day: no 0DTE chain for %s — skipping", tk, today)
             return None
+        st.spots.append([now.strftime("%H:%M:%S"), round(spot, 2)])
         if st.open_ref is None:
             st.open_ref = round(spot, 2)
-            sdm.save_state(st)
             logger.info("[%s] same-day: reference price %.2f recorded", tk, spot)
+        sdm.save_state(st)
         slot = sdm.due_slot(now, pre.same_day_entry_times_et, pre.same_day_entry_window_min,
                             st.slots_used)
         if slot is None:
@@ -2417,8 +2418,15 @@ class TradingAgent:
         side = sdm.direction(spot, st.open_ref)
         reason = self._same_day_skip_reason(tk, vix, side, monitor_results, balance,
                                             tickers_with_positions)
+        confirm_min = int(getattr(pre, "same_day_confirm_min", 0) or 0)
+        past = sdm.price_minutes_ago(st.spots, now, confirm_min or 30, fallback=st.open_ref)
+        recent_ok = sdm.confirmed(side, spot, past)
+        if not reason and confirm_min > 0 and not recent_ok:
+            reason = (f"last {confirm_min} min {sdm.direction(spot, past) or 'flat'} "
+                      f"against the {side} move since 09:35")
         ctx = {"playbook": sdm.PLAYBOOK, "slot": slot, "prior_vix": vix,
-               "open_ref": st.open_ref, "spot": round(spot, 2), "side": side}
+               "open_ref": st.open_ref, "spot": round(spot, 2), "side": side,
+               "confirm_min": confirm_min, "price_confirm_ago": past, "confirmed": recent_ok}
         if reason:
             logger.info("[%s] same-day %s slot skipped: %s", tk, slot, reason)
             self.journal_kb.log_signal(ticker=tk, action="skipped_same_day", price=spot,

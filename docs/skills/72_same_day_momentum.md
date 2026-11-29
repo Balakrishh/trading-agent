@@ -20,6 +20,8 @@ eligible   = same_day_mode == "live" and (same_day_min_vix == 0 or VIX_close(pri
 ref        = implied spot of the first cycle at/after 09:35 ET   (median K + C_mid − P_mid)
 slot       = entry time t with t ≤ now < t + same_day_entry_window_min, not used today
 side       = "call" if spot > ref, "put" if spot < ref, none if equal
+past       = last recorded spot ≤ now − same_day_confirm_min (else ref)
+confirmed  = direction(spot, past) == side       (required when same_day_confirm_min > 0)
 long K     = listed 0DTE strike nearest spot;  short K = nearest long ± same_day_width
 debit      = ask_long − bid_short (natural);  max_debit = debit + same_day_debit_slippage;  max_loss = 100 × debit
 risk pct   = min(same_day_max_risk_pct, max_loss × max_contracts × 1.10 / equity)
@@ -120,7 +122,7 @@ def trade_risk_pct(plan, balance: float, max_risk_pct: float, max_contracts: int
 
 `_check_debit_exit` calls `_same_day_forced_close` before the mark-plausibility check, so a legged-out leg (whose P&L is outside a spread's range) is still closed at the cut-off.
 
-Preset fields (`strategy_presets.py`, all defaulted, `same_day_mode="off"`): `same_day_ticker` SPY, `same_day_min_vix` 25, `same_day_entry_times_et` 10:00 / 11:00 / 12:30 / 14:00, `same_day_entry_window_min` 20, `same_day_width` $5, `same_day_target_pct` / `same_day_stop_pct` 0.50, `same_day_close_et` 15:25, `same_day_max_risk_pct` 0.01, `same_day_max_contracts` 1, `same_day_debit_slippage` $0.03 (2026-11-28; 0–0.25). Summary tag ` • SameDay SPY VIX≥25 @… TP50%/SL50% close 15:25 ≤1c 1.0% slip $0.03` (`any VIX` at floor 0); Streamlit panel "Same-day momentum debit" (VIX slider from 0).
+Preset fields (`strategy_presets.py`, all defaulted, `same_day_mode="off"`): `same_day_ticker` SPY, `same_day_min_vix` 25, `same_day_entry_times_et` 10:00 / 11:00 / 12:30 / 14:00, `same_day_entry_window_min` 20, `same_day_width` $5, `same_day_target_pct` / `same_day_stop_pct` 0.50, `same_day_close_et` 15:25, `same_day_max_risk_pct` 0.01, `same_day_max_contracts` 1, `same_day_debit_slippage` $0.03 (2026-11-28; 0–0.25), `same_day_confirm_min` 30 (2026-11-28; 0–120, 0 = off). Summary tag ` • SameDay SPY VIX≥25 @… TP50%/SL50% close 15:25 ≤1c 1.0% slip $0.03 confirm 30m` (`any VIX` at floor 0); Streamlit panel "Same-day momentum debit" (VIX slider from 0).
 
 ## 4. Edge Cases / Guardrails
 
@@ -131,6 +133,7 @@ Preset fields (`strategy_presets.py`, all defaulted, `same_day_mode="off"`): `sa
 - **VIX floor 0 on paper (2026-11-28)** — on the logged 0DTE quotes (2026-11-09 … 11-27, 52 trades at natural fills) the rule made −$225 / 24 trades on days with prior VIX ≥ 25 (1 of 7 days up) and +$989 / 28 on calmer days (6 of 7 up) — the reverse of the two-year model (§11). Too few days to settle it, so the paper preset trades every day to collect both regimes; review after 20 closes.
 - **Existing SPY position or pending order** — skipped; a submitted same-day order adds SPY to the cycle's dedup set, so the regular pipeline cannot stack an SPY order that cycle. The cap set only holds a ticker at its per-ticker cap (2), so the stage also checks `_holds_ticker` (any open position on the ticker after this cycle's closes; a deferred close still counts) — 2026-11-25 14:00 opened while a legged-out 708 call was held.
 - **Hourly entry limit** — same-day submissions do not count toward `max_new_entries_per_hour` (`submissions_since(exclude_playbooks=…)`; skill 61): on 2026-11-25 each same-day entry blocked QQQ / IWM / DIA for an hour (~256 skips).
+- **Move confirmation (2026-11-28)** — a slot trades only when the last `same_day_confirm_min` minutes moved the same way as the move since 09:35 (`price_minutes_ago` + `confirmed`); otherwise `skipped_same_day`, "last 30 min down against the call move since 09:35". Logged 0DTE quotes, 52 trades: +0.22 per $ when they agree, −0.11 when not, in both VIX regimes (research_credit_vol.md §12). Every cycle from 09:35 appends `[HH:MM:SS, implied spot]` to the state's `spots`; with nothing that old (the 10:00 slot looks back to 09:30) the 09:35 reference is the past price, so the 10:00 slot always confirms — the research's rule. A flat recent move does not confirm. After an agent restart mid-session the history starts at the restart; the first lookbacks then use the reference. Every slot row carries `confirm_min`, `price_confirm_ago`, `confirmed` — also with the check off (0), for comparison.
 - **Overlapping strikes** — consecutive slots can share a strike (703/708 then 708/713); grouping claims complete plans first (skill 28 §4), so the newer spread keeps both legs.
 - **Total risk cap** — skipped when less than one trade's risk (`same_day_max_risk_pct` × equity) is left under `max_total_risk_pct`; the submitted risk counts toward the regular pipeline's budget the same cycle.
 - **Market state / HighIV** — not consulted (the stage runs before `_market_state_skip`, outside `_process_ticker`); the kill switch / drawdown governor (skill 62) runs first and still pauses it.

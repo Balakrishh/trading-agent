@@ -591,6 +591,11 @@ class PresetConfig:
     # live recheck rejected 2 of 6 slots on a 1–2 cent move (11-25 11:00,
     # 11-27 10:00). 0 = the exact planned natural.
     same_day_debit_slippage:           float = 0.03
+    # Move confirmation (2026-11-28, research_credit_vol.md §12): enter
+    # only when the last N minutes moved the same way as the move since
+    # 09:35. Logged 0DTE quotes, 52 trades: +0.22 per $ when they agree,
+    # −0.11 when not. 0 = off (the check is still journalled).
+    same_day_confirm_min:              int   = 30
 
     # ------------------------------------------------------------------
     # Convenience
@@ -654,7 +659,8 @@ class PresetConfig:
                 f"@{','.join(self.same_day_entry_times_et)} ${self.same_day_width:g} "
                 f"TP{self.same_day_target_pct:.0%}/SL{self.same_day_stop_pct:.0%} "
                 f"close {self.same_day_close_et} ≤{self.same_day_max_contracts}c "
-                f"{self.same_day_max_risk_pct:.1%} slip ${self.same_day_debit_slippage:.2f}")
+                f"{self.same_day_max_risk_pct:.1%} slip ${self.same_day_debit_slippage:.2f}"
+                + (f" confirm {self.same_day_confirm_min}m" if self.same_day_confirm_min else ""))
 
     def _vol_band_tag(self) -> str:
         tag = "" if self.credit_strike_proximity_exit else " • Credit prox exit off"
@@ -984,6 +990,9 @@ def _coerce_overrides(overrides: Dict) -> Dict:
     if slip is not None and not (isinstance(slip, (int, float)) and 0 <= float(slip) <= 0.25):
         logger.warning("Invalid same_day_debit_slippage %r — using the default",
                        out.pop("same_day_debit_slippage"))
+    cm = out.get("same_day_confirm_min")
+    if cm is not None and not (isinstance(cm, int) and not isinstance(cm, bool) and 0 <= cm <= 120):
+        logger.warning("Invalid same_day_confirm_min %r — using the default", out.pop("same_day_confirm_min"))
     vix = out.get("same_day_min_vix")
     if vix is not None and not (isinstance(vix, (int, float)) and 0 <= float(vix) <= 100):
         logger.warning("Invalid same_day_min_vix %r — using the default", out.pop("same_day_min_vix"))
