@@ -598,6 +598,19 @@ class PresetConfig:
     same_day_confirm_min:              int   = 30
 
     # ------------------------------------------------------------------
+    # LEAPS sleeve (skill 67 §6, 2026-11-28): the quality-at-lows scan
+    # (stocks with intact fundamentals, plus price-only ETFs) buys a deep
+    # ITM LEAPS call at a turn, or a call debit spread when the LEAPS does
+    # not fit. Runs once a day in the sleeve's own timer (15:40 ET), exits
+    # on underlying closes, outside the spread agent's total-risk budget.
+    # "off" | "live".
+    leaps_sleeve_mode:                 str   = "off"
+    leaps_sleeve_leaps_pct:            float = 0.10    # premium per LEAPS position, share of equity
+    leaps_sleeve_spread_pct:           float = 0.05    # debit per spread position, share of equity
+    leaps_sleeve_max_positions:        int   = 2
+    leaps_sleeve_max_total_pct:        float = 0.20    # all open sleeve premium, share of equity
+
+    # ------------------------------------------------------------------
     # Convenience
     # ------------------------------------------------------------------
 
@@ -649,7 +662,15 @@ class PresetConfig:
                 f"Trend200 {self.trend200_filter_mode} • "
                 f"VolRegime {self.vol_regime_filter_mode} bull≤{self.vol_regime_bull_max_rank:g}"
                 f"/bear≤{self.vol_regime_bear_max_rank:g}"
-                f"{self._intraday_log_tag()}{self._vol_band_tag()}{self._same_day_tag()}")
+                f"{self._intraday_log_tag()}{self._vol_band_tag()}{self._same_day_tag()}"
+                f"{self._leaps_sleeve_tag()}")
+
+    def _leaps_sleeve_tag(self) -> str:
+        if self.leaps_sleeve_mode != "live":
+            return ""
+        return (f" • LEAPS sleeve {self.leaps_sleeve_leaps_pct:.0%}/spread "
+                f"{self.leaps_sleeve_spread_pct:.0%} ≤{self.leaps_sleeve_max_positions} "
+                f"total {self.leaps_sleeve_max_total_pct:.0%}")
 
     def _same_day_tag(self) -> str:
         if self.same_day_mode != "live":
@@ -990,6 +1011,17 @@ def _coerce_overrides(overrides: Dict) -> Dict:
     if slip is not None and not (isinstance(slip, (int, float)) and 0 <= float(slip) <= 0.25):
         logger.warning("Invalid same_day_debit_slippage %r — using the default",
                        out.pop("same_day_debit_slippage"))
+    if out.get("leaps_sleeve_mode") not in (None, "off", "live"):
+        logger.warning("Invalid leaps_sleeve_mode %r — using the default", out.pop("leaps_sleeve_mode"))
+    for k in ("leaps_sleeve_leaps_pct", "leaps_sleeve_spread_pct", "leaps_sleeve_max_total_pct"):
+        v = out.get(k)
+        if v is not None and not (isinstance(v, (int, float)) and not isinstance(v, bool)
+                                  and 0 < float(v) <= 0.5):
+            logger.warning("Invalid %s %r — using the default", k, out.pop(k))
+    mp = out.get("leaps_sleeve_max_positions")
+    if mp is not None and not (isinstance(mp, int) and not isinstance(mp, bool) and 0 <= mp <= 10):
+        logger.warning("Invalid leaps_sleeve_max_positions %r — using the default",
+                       out.pop("leaps_sleeve_max_positions"))
     cm = out.get("same_day_confirm_min")
     if cm is not None and not (isinstance(cm, int) and not isinstance(cm, bool) and 0 <= cm <= 120):
         logger.warning("Invalid same_day_confirm_min %r — using the default", out.pop("same_day_confirm_min"))

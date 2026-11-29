@@ -1,10 +1,11 @@
 # Defined-Risk Options Agent
 
-An autonomous options agent (repo and services: `trading-agent`) that generates income through defined-risk options playbooks — credit spreads when premium pays, debit spreads and calendars when it doesn't, an oversold-bounce bull put, and operator-approved Wheel legs. Primary goal: **capital preservation** — every trade has a known, capped maximum loss.
+An autonomous options agent (repo and services: `trading-agent`) that trades defined-risk options playbooks on an Alpaca paper account — credit spreads when premium pays, debit spreads and calendars when it doesn't, an oversold-bounce and a vol-band bull put, same-day (0DTE) SPY momentum debits, a LEAPS sleeve that buys quality stocks and ETFs off their 52-week lows, and operator-approved Wheel legs. Primary goal: **capital preservation** — every trade has a known, capped maximum loss. See [Strategies at a Glance](#strategies-at-a-glance).
 
 ## Contents
 
 - [Quickstart](#quickstart)
+- [Strategies at a Glance](#strategies-at-a-glance)
 - [Architecture Overview](#architecture-overview)
 - [Strategy Selection](#strategy-selection)
 - [Adaptive Chain Scanner](#adaptive-chain-scanner)
@@ -46,7 +47,27 @@ python -m trading_agent.agent_supervisor
 
 The live agent runs on a Raspberry Pi under systemd user units (since 2026-10-07) — see [Operations](#operations-raspberry-pi) and runbook [`08_raspberry_pi_deployment.md`](docs/runbooks/08_raspberry_pi_deployment.md). Run the agent on **one** host only.
 
-After-hours behaviour: exits cleanly before 9:25 AM ET, after 4:05 PM ET, and on weekends. Override with `FORCE_MARKET_OPEN=true` for paper testing.
+After-hours behaviour: exits cleanly before 9:25 AM ET, after 4:05 PM ET (1:05 PM on NYSE half days, from the exchange calendar), on weekends and on holidays. Override with `FORCE_MARKET_OPEN=true` for paper testing.
+
+---
+
+## Strategies at a Glance
+
+*Current as of 2026-11-28 (paper account, `STRATEGY_PRESET.json` custom profile).* Every strategy has a capped maximum loss; the evidence behind each rule is in [`docs/plans/research_credit_vol.md`](docs/plans/research_credit_vol.md) and the linked skill.
+
+| Strategy | When it trades | Structure | Size | Exits | Skill |
+|---|---|---|---|---|---|
+| **Credit spreads** (bull put, iron condor / butterfly, mean-reversion) | Regime plan per ticker, every cycle; blocked in CAPITULATION and by the HighIV block | 0.18–0.28Δ short, 7–30 DTE, width 1–2.5 % of spot, positive EV over `\|Δ\|×(1+edge_buffer)` | 2 % of equity per trade × market-state multiplier; 20 % total | 50 % of credit (trailing live), 3× hard stop, strike proximity, DTE safety, regime shift | [13](docs/skills/13_preset_system_hot_reload.md), [58](docs/skills/58_market_state_playbook.md) |
+| **Bounce bull put** | Bearish, RSI < 30, vol rank ≥ 30, price reclaims its 5-day high | Bull put below the 10-day low | as above | as credit spreads | [58](docs/skills/58_market_state_playbook.md) |
+| **Vol-band bull put** | No other plan valid, SPY / QQQ / IWM, vol rank 50–80 (CAUTION allowed above SMA-200) | 0.25Δ, 14 DTE, ≤ 2 % wide | as above | 30 % profit target, stops as credit spreads | [70](docs/skills/70_vol_band_bull_put.md) |
+| **Debit spreads & calendars** | Bearish (put debit, any vol) or low-vol fallback (call debit / calendar) | ≈ 0.50Δ long leg, one width step; debit ≤ mid × 1.05, reward/risk ≥ 1 | as above | 50 % of the debit target and stop, DTE safety, trend-change exit | [59](docs/skills/59_debit_spreads_calendars.md) |
+| **Same-day momentum (0DTE)** | SPY, every day (VIX floor off on paper), slots 10:00 / 11:00 / 12:30 / 14:00 ET, only when the last 30 min confirm the move since 09:35; outside the market-state gate | ≈ ATM $5 call or put debit vertical in the direction of the move | 1 contract, ≤ 1 % of equity; one position at a time | ±50 % of the debit (no debounce), forced close 15:25 ET (12:25 on half days) | [72](docs/skills/72_same_day_momentum.md) |
+| **LEAPS sleeve** | Once a day at 15:40 ET: a quality stock (fundamentals and estimates intact) or a price-only ETF making a confirmed turn off its 52-week low | Deep ITM LEAPS call (Δ ≈ 0.75, 9–18 months), else a call debit spread | LEAPS ≤ 10 %, spread ≤ 5 % of equity; ≤ 2 positions, ≤ 20 % total, outside the agent's risk budget | Base low − 8 % stop, ≤ 60 DTE (spread 30), a year held, spread at 90 % of width — no fixed profit target | [67 §6](docs/skills/67_quality_at_lows_sleeve.md) |
+| **Wheel** (operator-approved) | `/propose` → `executor_promote`, CSP paused in CAUTION / DEFENSIVE / CAPITULATION | Cash-secured put / covered call | collateral ≤ 40 % of equity | 50 % of credit, CSP \|Δ\| ≥ 0.45 stop, assignment accepted | [40](docs/skills/40_long_term_options_evaluator.md), [55](docs/skills/55_pending_orders_promotion.md) |
+
+**Not traded, by evidence:** bear call spreads (short calls finished in the money more often than their delta implied — off by default), put debits on high-vol days (−0.22 per $), bearish puts at 52-week lows (breakdowns rebounded in 81–90 % of cases).
+
+**Research and records, no orders:** the intraday 0–1 DTE chain log for SPY / QQQ / IWM (skill 69), the daily vol surface (skill 66), dealer gamma (skill 68), the quality-at-lows scan rows (skill 67), the 09:00 pre-market brief and 16:20 plan for tomorrow on Telegram (skill 71).
 
 ---
 
@@ -83,7 +104,7 @@ Each cycle runs two stages sequentially: monitor existing positions first, then 
 
 ## Strategy Selection
 
-*Current as of 2026-10-15 (backlog phases 1–5 and the 2026-10-13 plan of record, skills 58–65).* Every cycle the agent first rates the **whole market**, then plans each ticker through a strict priority order, then gates the plan.
+*Current as of 2026-11-28 (backlog phases 1–5, the 2026-10-13 plan of record, skills 58–72).* Every cycle the agent first rates the **whole market**, then plans each ticker through a strict priority order, then gates the plan. Two playbooks run beside this per-ticker plan: the same-day momentum stage (before the market-state gate) and the once-a-day LEAPS sleeve (its own timer) — see the end of this section.
 
 **0 · Market risk state (skill 58).** SPY vs its 20/50/200-day averages, SPY RSI, VIX, VIX/VIX3M and equity-ETF breadth → `NORMAL / CAUTION / DEFENSIVE / CAPITULATION / RECOVERY`. It sets a size multiplier (1.0 / 0.5 / 0.25 / 0, 0.5 in RECOVERY) and which strategy families may open; CAPITULATION skips all new entries. Exits are never gated.
 
@@ -121,6 +142,12 @@ The playbook table behind rows 4–6 (trend × volatility × RSI → playbook) l
 * *Mid-first ladder, shadow (2026-10-16, backlog C1):* debit verticals still go out at natural, but the agent records what offering mid → cap in 4 steps (one cycle each) would have done — the saving on orders it sent, and whether over-the-cap near misses it rejected would have filled (`debit_ladder_shadow` journal rows; `debit_ladder_mode` off / shadow). Live mode comes after about a week of evidence.
 
 **Wheel (operator-driven, skill 40).** Cash-secured puts / covered calls are screened by MCP `wheel_screen` (fundamentals, earnings, per-leg quote gate, no CSP below the 200-day average, one ticker per sector, CSP pause in CAUTION / DEFENSIVE / CAPITULATION), staged with `/propose`, and submitted by `executor_promote` (mid → halfway → bid). The agent monitors them (50 % profit, |Δ| ≥ 0.45 stop; assignment accepted) and reconciles expiries.
+
+**Vol-band bull put (skill 70).** When no other plan is valid on SPY / QQQ / IWM and the vol rank is in [50, 80): a 0.25Δ, 14 DTE bull put up to 2 % of spot wide, judged by its own C/W floor, with a 30 % profit target; allowed in CAUTION while SPY is above its 200-day average.
+
+**Same-day momentum (skill 72).** At 10:00, 11:00, 12:30 and 14:00 ET (one attempt each, 20-minute window) the agent buys a ≈ ATM $5 SPY 0DTE debit vertical in the direction of SPY's move since 09:35 — spot from put–call parity on the option quotes — but only when the last 30 minutes moved the same way (`same_day_confirm_min`). 1 contract, ≤ 1 % of equity, $0.03 entry slippage allowance, one same-day position at a time, its own hourly entry limit. Target and stop at 50 % of the debit act on the first cycle; forced close at 15:25 ET (35 min before an early close). It runs outside the market-state gate and the HighIV block (nothing is held overnight); the trading halt and total-risk cap still apply. On the agent's logged 0DTE quotes (Nov 9–27, 52 trades) the confirmed entries made +0.22 per $ risked and the unconfirmed −0.11; the VIX floor is 0 on paper to test both regimes.
+
+**LEAPS sleeve (skill 67 §6).** After the 15:40 ET quality-at-lows scan, a `turn` / `confirmed` row buys a deep ITM LEAPS call (Δ ≈ 0.75, 9–18 months) when one contract fits `leaps_sleeve_leaps_pct` (10 %) of equity, otherwise a call debit spread within `leaps_sleeve_spread_pct` (5 %); at most 2 positions and 20 % of equity, a 30-day cool-down after an exit. Stocks need intact fundamentals and estimates and a non-fundamental drop cause; SPY, QQQ, IWM, DIA, XLF, XLE, XLK, XLV, XLI and SMH join price-only. Exits run once a day on the underlying close: 8 % under the base low, ≤ 60 DTE (spread 30), a year held, or a spread at 90 % of its width. There is no fixed profit target — on real SPY / QQQ / IWM chains 2008–2025 a +50 % premium target averaged +4 % per trade, holding with the stop +34 % (research §13). The cycle monitor, profit trail and total-risk budget leave these positions alone.
 
 **Z-scored leadership bias.** `LEADERSHIP_ANCHORS` in `regime.py` maps each ticker to a sibling benchmark (`SPY → QQQ`, sector ETFs → SPY, …). The latest 5-min return differential is z-scored against its own ~20-bar distribution; `z > 1.5 σ` in a Bullish/Sideways regime picks Bull Put.
 
@@ -174,7 +201,7 @@ Every trade must pass **all eight checks** before execution:
 * **Per ticker:** up to `max_positions_per_ticker` (2) — a second position only on a later day, with an expiration ≥ `ladder_min_gap_days` (7) from the open one, and only while the open one is at or above breakeven (add to winners only). Pending orders block the ticker.
 * **Stop cool-down:** after a stop on a ticker, no new entry in the same direction (bull / bear, or the same neutral structure) for the rest of that session and `stop_cooldown_sessions` (5) more; after a second same-direction stop within 20 sessions, `stop_cooldown_repeat_sessions` (10). Raised from 1 on 2026-10-26: TLT was stopped, re-entered two sessions later and stopped again.
 * **Per sector:** 2 (`sector_map.py`); counts pending orders and every submission earlier in the same cycle.
-* **Total open risk:** Σ max loss of open defined-risk positions ≤ `max_total_risk_pct` (10 %) of equity; each trade is sized into what remains; Wheel legs excluded (their collateral has its own 40 %-of-equity rule).
+* **Total open risk:** Σ max loss of open defined-risk positions ≤ `max_total_risk_pct` (default 10 %, 20 % on the paper preset) of equity; each trade is sized into what remains; Wheel legs excluded (their collateral has its own 40 %-of-equity rule) and LEAPS sleeve positions excluded (their own 20 % cap).
 * **One-direction risk (2026-10-26):** Σ max loss of bullish (or bearish) positions ≤ `max_group_direction_risk_pct` (3 %) of equity within a correlated group — rates (TLT, IEF, TLH, XLU), gold (GLD, IAU, GDX, GDXJ, SLV), US equity (SPY, QQQ, DIA, IWM, XLK, SMH) — and ≤ `max_book_direction_risk_pct` (6 %) across the book. Trades are sized into the room left and blocked below one contract (`direction_risk_cap`). Grouped tickers share one hourly entry slot. Last week every entry was a bearish put debit and TLT + XLU were one bet on yields.
 * **Net delta:** each cycle the book's beta-weighted, SPY-equivalent delta is measured from the legs' deltas (`trade_journal/book_delta.json`). With `net_delta_mode = "live"` (the paper account since 2026-10-27) a candidate leaning the same way as a book past `max_net_beta_delta_pct` (30 %) is blocked (`net_delta_budget`); `"shadow"` (default) only journals it as `net_delta_shadow`.
 
@@ -199,6 +226,8 @@ Every trade must pass **all eight checks** before execution:
 * *Credit spreads:* profit target 50 % of credit judged at the natural cost to close; `HARD_STOP` at 3× credit; 50 %-of-max-loss stop; `STRIKE_PROXIMITY` (within 1 % of a short strike, optional defensive roll); `DTE_SAFETY` (15:30 ET on the last trading day before expiry); regime shift.
 * *Debit spreads / calendars (skill 59):* stop at 50 % of the debit; target 50 % **of the debit paid** (verticals, `debit_profit_target_basis = "debit"` since 2026-10-08; `"max_profit"` restores the old share-of-max-profit rule) or 25 % of the debit (calendars); DTE safety on the near expiry; regime exit only on a real trend change (verticals: the opposite trend; calendars: any bullish or bearish trend, never a one-cycle mean-reversion reading); calendars also close when price drifts ≥ 3 % from the strike.
 * *Wheel:* 50 % of credit; CSP |Δ| ≥ 0.45 stop; otherwise assignment is accepted.
+* *Same-day momentum (skill 72):* ±50 % of the debit on the first cycle (no debounce, no trail), forced close from 15:25 ET (earlier on half days) even on an implausible mark.
+* *LEAPS sleeve (skill 67 §6):* once a day on the underlying close — stop 8 % under the base low, ≤ 60 DTE (spread 30), a year held, spread ≥ 90 % of width; no fixed profit target.
 * *Opening window (2026-10-13):* debounced exits wait until `no_exit_before_et` (09:45 ET) so the opening auction's wide quotes cannot trigger them; immediate exits (hard stop, strike proximity, DTE safety) never wait.
 * *Debounce (2026-10-16):* a debounced exit needs the same signal on 3 **consecutive** cycles — a HOLD cycle resets the count, and cycles before 09:45 ET are not counted, so the earliest debounced exit is the third cycle after 09:45. One count per position.
 * Closes go out as one multi-leg order (improved, then natural price); realized P&L is computed from the actual fills. If both prices fail, the legs close one at a time — shorts first, each waiting for the previous leg's fill — and a close that finishes over two cycles books P&L over every leg (`trade_plans/partial_close_legs.json`, skill 17 §4; the 2026-10-14 QQQ stop was first journaled at −$1,195.50 instead of −$420).
@@ -225,13 +254,14 @@ Since 2026-10-07 the live agent runs on an always-on Raspberry Pi; the Mac's lau
 | `trading-agent-reviewer.timer` | Daily journal review at 16:15 ET on weekdays (skill 56) |
 | `trading-agent-vol-surface.timer` | 15:50 ET on weekdays (before the close): per-ticker ATM / 25-delta IV and 7/30/60-day term structure from the data server → `trade_journal/vol_surface.jsonl` (skill 66) |
 | `trading-agent-gamma.timer` | 16:05 ET on weekdays (agent idle, SPY / QQQ / IWM options still trading): dealer-gamma estimate — net GEX, flip level, call / put walls — from the data server's chains with open interest → `trade_journal/gamma_exposure.jsonl`; record only. Also refreshes the FOMC / CPI / NFP calendar weekly (skill 68) |
-| `trading-agent-quality-lows.timer` | 15:40 ET on weekdays: quality-at-lows shadow scan — 52-week-low stages, revenue growth, analyst revisions, Claude's news-reading drop cause, priced LEAPS / call-spread / CSP choices → `trade_journal/quality_lows.jsonl`; places no orders (skill 67) |
+| `trading-agent-quality-lows.timer` | 15:40 ET on weekdays: quality-at-lows scan — 52-week-low stages, revenue growth, analyst revisions, Claude's news-reading drop cause, priced LEAPS / call-spread / CSP choices → `trade_journal/quality_lows.jsonl`; then, with `leaps_sleeve_mode: live`, the LEAPS sleeve's exits and entries (skill 67 §6; nothing on half days — the market is shut by 15:40) |
+| `trading-agent-brief-premarket.timer` / `trading-agent-brief-tomorrow.timer` | 09:00 ET pre-market brief and 16:20 ET plan for tomorrow on Telegram, read-only (skill 71) |
 | `trading-agent-liveness.timer` | Every 5 min in session: pages if no journal row for 10 min after 09:40 ET, `/health` fails, or `/ready` says Schwab is not returning data (dead token, 2026-10-26); one page per outage plus "recovered" (skill 64) |
 | `trading-agent-dashboard.service` | Streamlit dashboard (optional, off by default) |
 
 After a reboot: `systemctl --user is-active trading-agent trading-agent-data-server trading-agent-reviewer.timer trading-agent-liveness.timer trading-agent-vol-surface.timer trading-agent-quality-lows.timer trading-agent-gamma.timer`.
 
-**Alerts (skill 32).** Telegram: trade opens / closes and the end-of-day summary on the main bot (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`), errors and liveness pages on the error bot (`TELEGRAM_ERROR_*`). Messages are HTML-escaped; a message Telegram still rejects is resent once as plain text.
+**Alerts (skill 32).** Telegram: trade opens / closes (including same-day and LEAPS sleeve trades) and the end-of-day summary — sent only on NYSE trading days, after that day's close — on the main bot (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`); errors, liveness pages and orphan-leg alerts (a spread that legged out) on the error bot (`TELEGRAM_ERROR_*`). Messages are HTML-escaped; a message Telegram still rejects is resent once as plain text.
 
 **Operator controls.**
 * **Claude Code + MCP (skill 48).** `.mcp.json` starts the `trading-agent` MCP server from `myenv`: read-only tools (`list_positions` — with contracts, total max loss, mid P&L and book totals by direction and risk group; `get_market_state`, `get_quote`, `run_scan`, `get_playbook_scorecard`, …) and slash commands `/portfolio`, `/triage`, `/propose` (stages to `pending_orders/`, never submits), `/review`, `/incident`, `/taxreview`.
@@ -239,7 +269,7 @@ After a reboot: `systemctl --user is-active trading-agent trading-agent-data-ser
 * **Kill switch (skill 62).** `python -m trading_agent.trading_halt pause --reason "…"` / `resume`.
 * **Holdings + watchlist digest (skill 42).** Paused since 2026-10-16 with `PORTFOLIO_ALERTS_ENABLED=false` in `.env`. To turn it back on, remove the line and restart the agent outside market hours. Fix its journal dedup write first (`log_signal() got an unexpected keyword argument 'payload'`), or it can resend within its hourly window.
 
-**After a deploy.** Code reaches the agent on the next `systemctl --user restart trading-agent` (do it outside market hours). The MCP server Claude Code started keeps the old code until you run `/mcp` → reconnect, so `/portfolio` can show an older preset until then.
+**After a deploy.** The supervisor starts a fresh agent process every cycle, so agent code and `STRATEGY_PRESET.json` changes apply from the next cycle; only a change to `agent_supervisor.py` itself needs `systemctl --user restart trading-agent` (outside market hours). The timers' jobs pick up new code on their next run. The MCP server Claude Code started keeps the old code until you run `/mcp` → reconnect, so `/portfolio` can show an older preset until then.
 
 **Schwab weekly re-login (skill 16 §4).** The refresh token lasts 7 days from the browser login (refreshes don't extend it). Telegram warns when ≤ 2 days remain. Only one machine may hold or refresh the token — the refresh token rotates.
 
@@ -349,9 +379,9 @@ python scripts/research/calibrate_prob_model.py --quick     # 5 tickers, one var
 python -m trading_agent.vol_surface --dry-run --tickers SPY # print one snapshot, append nothing
 ```
 
-### Quality-at-lows sleeve (skill 67, shadow)
+### Quality-at-lows scan and LEAPS sleeve (skill 67)
 
-Finds strong companies near their 52-week low for a sentiment reason and records which long-option trade it *would* make — no orders. Once a day at 15:40 ET (`trading-agent-quality-lows.timer`), for the watchlist plus `QUALITY_LOWS_EXTRA_TICKERS`:
+Finds strong companies near their 52-week low for a sentiment reason and records which long-option trade fits; since 2026-11-28 the LEAPS sleeve (§6, see [Strategy Selection](#strategy-selection)) trades the turns when `leaps_sleeve_mode` is `live`. Once a day at 15:40 ET (`trading-agent-quality-lows.timer`), for the watchlist plus `QUALITY_LOWS_EXTRA_TICKERS`, plus SPY, QQQ, IWM, DIA, XLF, XLE, XLK, XLV, XLI and SMH price-only (no fundamentals, estimates or news label):
 
 - **Stage:** `not_near_low` → `watch` (base in the bottom 10 % of the 52-week range) → `basing` (≥ 10 sessions without a new low, RSI > 40) → `turn` (close above SMA-20 with a higher low) → `confirmed` (above SMA-50); `excluded` when quality fails or the drop is fundamental.
 - **Quality:** the Wheel screen with P/E ≤ 120 and beta ≤ 3 (growth names at lows have both high).
@@ -735,7 +765,11 @@ trading-agent/
 │   ├── debit_ladder.py               # Mid-first debit entry ladder, shadow (backlog C1, skill 59)
 │   ├── prob_model.py                 # Calibrated probability model, walk-forward (skill 66)
 │   ├── vol_surface.py                # Daily per-ticker skew / term-structure snapshot (skill 66)
-│   ├── quality_lows.py               # Quality-at-lows sleeve, long-option shadow scan (skill 67)
+│   ├── quality_lows.py               # Quality-at-lows scan: 52-week-low stages, fundamentals, priced structures (skill 67)
+│   ├── leaps_sleeve.py               # LEAPS sleeve: trades the scan's turns, daily exits (skill 67 §6)
+│   ├── same_day_momentum.py          # Same-day 0DTE SPY momentum debit helpers (skill 72)
+│   ├── intraday_chain_log.py         # 0–1 DTE chain snapshots for research (skill 69)
+│   ├── session_brief.py              # 09:00 pre-market brief, 16:20 plan for tomorrow (skill 71)
 │   ├── macro_calendar.py / macro_vol_gates.py  # FOMC/CPI/NFP dates, macro-event + IV/RV entry gates (skill 68)
 │   ├── gamma_exposure.py             # Daily dealer-gamma record, SPY/QQQ/IWM (skill 68)
 │   ├── analyst_estimates.py          # Analyst estimates / revisions from Yahoo, cached (skill 67)

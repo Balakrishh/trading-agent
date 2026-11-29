@@ -167,6 +167,7 @@ _ALLOWED_WRITERS = {
     "executor_promote.py", # Claude Code write path (skill 55)
     "agent.py",            # live headless cycle
     "manual_close.py",     # operator close CLI, atomic close only (skill 63)
+    "leaps_sleeve.py",     # LEAPS sleeve daily pass (skill 67 §6, 2026-11-28)
 }
 
 _FORBIDDEN_NAMES = ("submit_order", "place_order", "OrderExecutor",
@@ -210,8 +211,9 @@ def test_skill_55_executor_imports_restricted_to_two_files():
     assert not disallowed, (
         "Order-submission primitives may only be imported by "
         "executor.py (defines them), executor_promote.py (Claude Code "
-        "write path — skill 55), agent.py (live headless cycle) and "
-        "manual_close.py (operator close — skill 63). "
+        "write path — skill 55), agent.py (live headless cycle), "
+        "manual_close.py (operator close — skill 63) and leaps_sleeve.py "
+        "(LEAPS sleeve — skill 67 §6). "
         f"Offenders: {disallowed}"
     )
 

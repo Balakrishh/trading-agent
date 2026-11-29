@@ -1,7 +1,7 @@
 # Quality-at-Lows Sleeve — Growth Data, Analyst Revisions, Long-Option Shadow Scan
 
-> **One-line summary:** Once a day, find strong companies trading near their 52-week low for a sentiment reason (revenue growing, analyst estimates not cut, sector not the cause), follow them through a base to a confirmed turn, and journal which long-option structure the sleeve *would* buy — LEAPS call, call debit spread, or cash-secured put — priced from real chains and sized to the account. Shadow only: no orders.
-> **Source of truth:** [`trading_agent/quality_lows.py`](../../trading_agent/quality_lows.py), [`trading_agent/analyst_estimates.py`](../../trading_agent/analyst_estimates.py), [`trading_agent/drop_cause_llm.py`](../../trading_agent/drop_cause_llm.py), [`trading_agent/news_aggregator.py:ticker_news`](../../trading_agent/news_aggregator.py), [`trading_agent/market_data_schwab.py:fetch_fundamentals`](../../trading_agent/market_data_schwab.py), [`scripts/research/quality_lows_backtest.py`](../../scripts/research/quality_lows_backtest.py), [`deploy/systemd/trading-agent-quality-lows.*`](../../deploy/systemd/).
+> **One-line summary:** Once a day, find strong companies trading near their 52-week low for a sentiment reason (revenue growing, analyst estimates not cut, sector not the cause), follow them through a base to a confirmed turn, and journal which long-option structure the sleeve *would* buy — LEAPS call, call debit spread, or cash-secured put — priced from real chains and sized to the account. Since 2026-11-28 the LEAPS sleeve (§6, `leaps_sleeve_mode: live` on paper) trades the turns: a LEAPS call or a call debit spread, exits on underlying closes; ETFs join price-only.
+> **Source of truth:** [`trading_agent/quality_lows.py`](../../trading_agent/quality_lows.py), [`trading_agent/analyst_estimates.py`](../../trading_agent/analyst_estimates.py), [`trading_agent/drop_cause_llm.py`](../../trading_agent/drop_cause_llm.py), [`trading_agent/news_aggregator.py:ticker_news`](../../trading_agent/news_aggregator.py), [`trading_agent/market_data_schwab.py:fetch_fundamentals`](../../trading_agent/market_data_schwab.py), [`scripts/research/quality_lows_backtest.py`](../../scripts/research/quality_lows_backtest.py), [`deploy/systemd/trading-agent-quality-lows.*`](../../deploy/systemd/), [`trading_agent/leaps_sleeve.py`](../../trading_agent/leaps_sleeve.py) (§6).
 > **Phase:** 2  •  **Group:** strategy / data_quality
 > **Depends on:** `47_schwab_data_api.md` (fundamentals + chains, one Schwab token holder), `16_market_data_provider_routing.md`, `52_watchlist_curation.md` (the universe), `65_earnings_expiry_and_trend_filters.md` (earnings dates), `66_calibrated_probability_model.md` (same daily-timer pattern as the vol surface), `56_daily_journal_reviewer.md` (the `claude` CLI pattern the drop-cause label reuses).
 > **Consumed by:** `trade_journal/quality_lows.jsonl` (shadow evidence for backlog §12.5–12.6) · `python -m trading_agent.quality_lows --report`.
@@ -268,6 +268,59 @@ Quality-only subset (the 26 names that pass today's screen — itself look-ahead
 - **Too many names near lows** — at most `llm_max_names` (10) calls per run, most advanced stage first; the rest get `error: skipped: llm_max_names`.
 - **Label vs rule disagree** — expected (NFLX on day one). Neither overrides the other until §12.6; compare them against the rows' later returns.
 
+## 6. Live trading — the LEAPS sleeve (2026-11-28)
+
+`leaps_sleeve.run_live` runs after the scan rows are recorded (same 15:40 ET timer; nothing on a half day, the market is shut by then). Exits first, then entries.
+
+```text
+candidates = stage ∈ {turn, confirmed} ∧ ¬sector_capped ∧ structure ≠ wait_earnings
+             ∧ llm_cause ≠ "fundamental" ∧ not held ∧ no sleeve exit on it in 30 days
+order      = confirmed before turn, then the strongest 30-day EPS revision
+room       = leaps_sleeve_max_total_pct × equity − Σ open sleeve cost
+buy        = LEAPS call (Δ ≈ 0.75, 270–550 DTE) if ⌊min(leaps_pct × equity, room) / cost⌋ ≥ 1
+             else the first spread (to the 52w high, widest fitting at 5 %, at 2 %) with
+             reward/risk ≥ 1 and ⌊min(spread_pct × equity, room) / cost⌋ ≥ 1
+             (spread first when the scan chose it: IV / RV > 1.3)
+stop       = base_low × (1 − 0.08)                (underlying close)
+exit       = close ≤ stop  ∨  DTE ≤ 60 (spread 30)  ∨  held ≥ 365 days  ∨  spread mark ≥ 90 % of width
+```
+
+```python
+# trading_agent/leaps_sleeve.py:151-168
+def exit_reason(pos: SleevePosition, close: Optional[float], today: date,
+                spread_value: Optional[float] = None,
+                cfg: SleeveExits = DEFAULT_EXITS) -> Optional[str]:
+    """Why ``pos`` closes today, or None. ``spread_value`` is the spread's
+    mark per share (None when unknown)."""
+    if close is not None and close <= pos.stop:
+        return f"stop: close {close:.2f} ≤ {pos.stop:.2f} (base low − {cfg.stop_below_base:.0%})"
+    dte = (date.fromisoformat(pos.expiration) - today).days
+    limit = cfg.leaps_exit_dte if pos.structure == LEAPS else cfg.spread_exit_dte
+    if dte <= limit:
+        return f"dte: {dte} days to expiry ≤ {limit}"
+    held = (today - date.fromisoformat(pos.entry_date)).days
+    if held >= cfg.max_hold_days:
+        return f"time: held {held} days"
+    if pos.width and spread_value is not None and spread_value >= cfg.spread_take_pct_of_width * pos.width:
+        return f"near max: spread {spread_value:.2f} ≥ {cfg.spread_take_pct_of_width:.0%} of the {pos.width:g} width"
+    return None
+```
+
+Preset (`strategy_presets.py`, defaulted off): `leaps_sleeve_mode` "off" | "live", `leaps_sleeve_leaps_pct` 0.10, `leaps_sleeve_spread_pct` 0.05, `leaps_sleeve_max_positions` 2, `leaps_sleeve_max_total_pct` 0.20 (each 0–0.5; positions 0–10). Summary ` • LEAPS sleeve 10%/spread 5% ≤2 total 20%`; Streamlit block "LEAPS sleeve".
+
+Guardrails:
+- **No fixed profit target** — on real SPY / QQQ / IWM chains a +50 % premium target made +4 % mean per trade, holding to a year with the stop +34 % (research_credit_vol.md §13). A spread closes at 90 % of its width (little left to earn).
+- **No bearish leg** — names breaking down to a 52-week low rebounded in 81–90 % of cases over 126 sessions (§13).
+- **ETFs price-only** — `etf_tickers` skip fundamentals / estimates / the LLM label (`cause: "etf"`); stocks keep every filter.
+- **Orders** — LEAPS: `execute_single_leg` buy-to-open, limit mid → halfway → ask, never above `max_debit` (plan natural + 2 %; a live mid above it → `rejected`, nothing sent); filled only on a confirmed fill. Spread: `RiskManager(max_risk_pct = min(spread_pct, cost × 1.1 / equity))` + `executor.execute`, the executor's risk pct restored after. Closes: `close_spread_atomic` (limit, a single long leg at a positive price — the 2026-11-25 HTTP 422); a stop or DTE exit that does not fill falls back to the per-leg close.
+- **Isolation** — the cycle monitor returns HOLD for `playbook == "quality_lows"` (no stop / target / regime / trail from the 80-second loop), `open_defined_risk` leaves the sleeve's premium out of `max_total_risk_pct`, the profit trail only records excursion, and a sleeve SPY call does not block the same-day playbook (`_holds_ticker` counts same-day positions only). Per-ticker / sector caps still count sleeve positions.
+- **Gates** — market open (`is_within_market_hours`, half-day aware), the trading halt (skill 62), equity from the broker; positions unavailable → skip the day.
+- **State** — `trade_journal/leaps_sleeve_state.json` (env `TRADING_AGENT_LEAPS_SLEEVE`, temp + rename): per position the stop, entry, expiry, width; `exits` for the 30-day re-entry cool-down. Unreadable → raises (the stops live there). A position no longer at the broker is dropped with a `sleeve_position_missing` row. A held ticker with no scan row that day reads its last close from the bars.
+- **Journal / alerts** — `submitted` (playbook, structure, contracts, cost, execution) and `closed` rows (fill P&L, playbook) in `signals_live.jsonl`; Telegram open / close alerts.
+- **Order primitives** — `leaps_sleeve.py` is on the skill 55 allowlist; `quality_lows.py` imports only `run_live`.
+
+Tests: `tests/test_leaps_sleeve.py`.
+
 ## 5. Cross-References
 
 - `47_schwab_data_api.md` — `/fundamentals`, `/chain`; the scanner never opens its own Schwab session. Since 2026-10-26 the data server also serves this skill's inputs to other clients: `/news/{ticker}` (`ticker_news`), `/research/{ticker}` (`get_estimates` + the latest `quality_lows.jsonl` row) and `/sentiment/{ticker}` (stored `llm_cause` + analyst stance + news flow), skill 47 §3.5. The scan itself still calls the modules in process.
@@ -279,4 +332,4 @@ Quality-only subset (the 26 names that pass today's screen — itself look-ahead
 
 ---
 
-*Last verified against repo HEAD on 2026-10-26.*
+*Last verified against repo HEAD on 2026-11-28.*

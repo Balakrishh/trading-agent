@@ -354,9 +354,11 @@ def test_universe_drops_broad_market_and_reads_extras(monkeypatch):
                                             watchlist_store.WatchlistEntry(symbol="NFLX")])
     monkeypatch.setattr(watchlist_store, "load_watchlist", lambda: wl)
     monkeypatch.setenv("QUALITY_LOWS_EXTRA_TICKERS", "jnj, NFLX")
-    assert ql.universe() == ["NFLX", "JNJ"]
+    etfs = list(ql.DEFAULT_CONFIG.etf_tickers)
+    # Broad-market ETFs come back once, at the end, as price-only names (2026-11-28).
+    assert ql.universe() == ["NFLX", "JNJ"] + etfs
     monkeypatch.delenv("QUALITY_LOWS_EXTRA_TICKERS")
-    assert ql.universe()[1:] == list(ql.EXTRA_TICKERS)
+    assert ql.universe()[1:] == list(ql.EXTRA_TICKERS) + etfs
 
 
 def test_report_latest_day(tmp_path):

@@ -183,6 +183,9 @@ def open_expirations(monitor_results: Dict) -> Dict[str, List[str]]:
 # collateral limit (≤ 40 % of equity per CSP, skill 40 §2.9) and a CSP's
 # "max loss" is the whole strike, which would crowd out every spread.
 TOTAL_RISK_EXCLUDED = frozenset({"Cash-Secured Put", "Covered Call"})
+# The LEAPS sleeve (skill 67 §6) has its own budget (``leaps_sleeve_max_total_pct``):
+# its premium does not use the spread agent's ``max_total_risk_pct``.
+TOTAL_RISK_EXCLUDED_PLAYBOOKS = frozenset({"quality_lows"})
 
 
 def open_defined_risk(monitor_results: Dict) -> float:
@@ -190,7 +193,8 @@ def open_defined_risk(monitor_results: Dict) -> float:
     from the monitor summary; Wheel legs excluded."""
     total = 0.0
     for sr in monitor_results.get("positions", []) or []:
-        if sr.get("strategy") in TOTAL_RISK_EXCLUDED:
+        if (sr.get("strategy") in TOTAL_RISK_EXCLUDED
+                or sr.get("playbook") in TOTAL_RISK_EXCLUDED_PLAYBOOKS):
             continue
         total += float(sr.get("max_loss") or 0.0) * max(1, int(sr.get("contracts") or 1))
     return round(total, 2)

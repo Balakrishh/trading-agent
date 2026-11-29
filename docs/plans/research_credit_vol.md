@@ -325,3 +325,23 @@ All 14 logged days (2026-11-09 … 11-27, 52 trades, natural fills, live exits; 
 The confirmation split holds in both regimes (VIX ≥ 25: +0.02 vs −0.18; < 25: +0.45 vs −0.08) and both halves of the sample (11-09 … 18: +0.32 vs −0.14; 11-19 … 27: +0.12 vs −0.07). Move size (0.2 / 0.4 / 0.6 %) and distance from the day's extreme did not separate. The VIX split is the reverse of the two-year model (§11).
 
 Shipped on paper: `same_day_min_vix` 0 (every day) and `same_day_confirm_min` 30 (enter only when the last 30 minutes agree; the 10:00 slot looks back to the 09:35 reference, so it always agrees). The live helpers match the study on all 56 slots. Small sample — review after 20 closes, comparing taken and skipped slots in the replay.
+
+## 13. LEAPS at 52-week lows, a bearish leg, and "let winners run" (2026-11-28)
+
+**ETF LEAPS on real chains** (`scripts/research/leaps_chain_study.py`; SPY / IWM 2008–2025, QQQ 2011–2025 EOD chains; quality-lows `turn` / `confirmed` on the underlying, price only; buy the Δ ≈ 0.75 call with 300–540 DTE at the ask, sell at the bid, all out by 60 DTE), 25 trades, return on premium:
+
+| exit | mean | median | win | worst | best |
+|---|---|---|---|---|---|
+| stock rules (stop / near the 52w high / SMA-50 trail / 126 sessions) | +4 % | −16 % | 48 % | −68 % | +119 % |
+| +50 % premium target, base stop | +4 % | +51 % | 56 % | −88 % | +63 % |
+| trail: arm +50 %, give back 25 pt | +7 % | +29 % | 56 % | −88 % | +132 % |
+| no target, SMA-50 trail after +10 % | +11 % | +31 % | 56 % | −88 % | +132 % |
+| **hold up to a year, base stop only** | **+34 %** | **+29 %** | 56 % | −88 % | +335 % |
+
+A fixed premium target caps the few large rebounds that carry the result (IWM 2020-04 +335 %, 2016-02 +181 %); the losers are mostly 2008 and early 2022, stopped at −50 … −88 %. Stock version on 16 ETFs over 15 years (`quality_lows_backtest.py`): 86 trades, median +6.1 %, win 70 %, about SPY over the same dates — an absolute edge for a long call, not an edge over holding the index.
+
+**Bearish at the lows** (`scripts/research/lows_bearish_study.py`; fresh 52-week closing low, falling SMA-50, close > 8 % under it; 10 years): watchlist stocks n = 29, 126-session median **+17 %**, 10 % lower; ETFs n = 48, median **+14 %**, 19 % lower. Breakdowns to a 52-week low mostly rebounded — a put there would mostly have lost (the stock list has survivorship bias; the ETFs do not). No bearish leg.
+
+**Same-day exits** (`scripts/research/same_day_exit_study.py`, the 34 confirmed slots): fixed +50 % +0.22 per $ (68 % win), no target +0.28 (44 % win), trails +0.16 … +0.23, weaker in the second half of the sample. No change — too few trades to prefer the noisier rule.
+
+Shipped (skill 67 §6, paper, `leaps_sleeve_mode: live`): LEAPS call when one fits 10 % of equity, else a call debit spread within 5 %; ≤ 2 positions, ≤ 20 % of equity; exits on the base stop, ≤ 60 DTE (spread 30), a year held, or a spread at 90 % of its width — no fixed profit target. ETFs (SPY, QQQ, IWM, DIA, XLF, XLE, XLK, XLV, XLI, SMH) join the scan price-only. Small samples; review after 10 closes.

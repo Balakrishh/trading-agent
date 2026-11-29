@@ -121,6 +121,12 @@ class QualityLowsConfig:
     max_per_sector: int = 2
     # News-reading drop-cause label (drop_cause_llm, §2.4)
     llm_max_names: int = 10               # claude CLI calls per run, most advanced stage first
+    # ETFs (2026-11-28, §6): no company fundamentals, so price only —
+    # quality / growth / cause pass by definition. Real-chain LEAPS study
+    # (SPY / QQQ / IWM 2008–2025, research_credit_vol.md §13): 25 signals,
+    # median +29 % on the premium held to a year with the base stop.
+    etf_tickers: Tuple[str, ...] = ("SPY", "QQQ", "IWM", "DIA", "XLF", "XLE", "XLK",
+                                    "XLV", "XLI", "SMH")
 
 
 DEFAULT_CONFIG = QualityLowsConfig()
@@ -628,12 +634,16 @@ def evaluate_ticker(ticker: str, today: date, deps: Deps,
         # Not near a low: skip the network calls for fundamentals / chains.
         row.update(stage="not_near_low", reasons=[])
         return row
-    fund = deps.fundamentals(ticker) or {}
-    est = deps.estimates(ticker, pf["close"])
-    q_ok, q_reasons = quality_check(fund, cfg)
-    intact, g_reasons = growth_check(fund, est, cfg)
-    etf = sector_etf_for(ticker)
-    cause = drop_cause(intact, pf["drawdown_pct"], sector_drawdowns.get(etf) if etf else None, cfg)
+    if ticker in cfg.etf_tickers:
+        fund, est = {}, None
+        q_ok, q_reasons, intact, g_reasons, etf, cause = True, [], True, [], None, "etf"
+    else:
+        fund = deps.fundamentals(ticker) or {}
+        est = deps.estimates(ticker, pf["close"])
+        q_ok, q_reasons = quality_check(fund, cfg)
+        intact, g_reasons = growth_check(fund, est, cfg)
+        etf = sector_etf_for(ticker)
+        cause = drop_cause(intact, pf["drawdown_pct"], sector_drawdowns.get(etf) if etf else None, cfg)
     st = stage(pf, q_ok, cause, cfg)
     row.update({
         "stage": st, "quality_ok": q_ok, "growth_intact": intact, "cause": cause,
@@ -706,7 +716,8 @@ def apply_sector_cap(rows: List[Dict[str, Any]], cfg: QualityLowsConfig = DEFAUL
 def wants_llm_label(row: Dict[str, Any]) -> bool:
     """Near a low and passing quality — whatever the rule-based cause, so
     a ``fundamental`` call by the numbers gets a second reading too."""
-    return row.get("stage") not in (None, "not_near_low") and bool(row.get("quality_ok"))
+    return (row.get("stage") not in (None, "not_near_low") and bool(row.get("quality_ok"))
+            and row.get("cause") != "etf")
 
 
 def add_llm_labels(rows: List[Dict[str, Any]], classify: Callable[[Dict[str, Any]], Dict[str, Any]],
@@ -779,7 +790,8 @@ def collect(tickers: Iterable[str], deps: Deps, today: Optional[date] = None,
 
 def universe() -> List[str]:
     """Watchlist + ``QUALITY_LOWS_EXTRA_TICKERS`` (default ``EXTRA_TICKERS``);
-    broad-market ETFs dropped (no fundamentals, no "story")."""
+    other broad-market ETFs dropped (no fundamentals, no "story"), then
+    ``etf_tickers`` (price-only, 2026-11-28)."""
     from trading_agent.watchlist_store import load_watchlist
     try:
         wl = load_watchlist().symbols()
@@ -790,7 +802,9 @@ def universe() -> List[str]:
     extra = ([t.strip().upper() for t in extra_env.split(",") if t.strip()]
              if extra_env is not None else list(EXTRA_TICKERS))
     from trading_agent.sector_map import sector_for
-    return [t for t in dict.fromkeys(wl + extra) if sector_for(t) != "Broad Market"]
+    etfs = list(DEFAULT_CONFIG.etf_tickers)
+    stocks = [t for t in dict.fromkeys(wl + extra) if sector_for(t) != "Broad Market" and t not in etfs]
+    return stocks + etfs
 
 
 def report(path: Path = STORE_PATH) -> List[str]:
@@ -898,6 +912,12 @@ def main(argv=None) -> int:
     for r in rows:
         counts[r.get("stage", "?")] = counts.get(r.get("stage", "?"), 0) + 1
     logger.info("quality lows: %d tickers %s%s", len(rows), counts, " (dry run)" if args.dry_run else "")
+    if not args.dry_run and not args.no_chains:
+        try:
+            from trading_agent.leaps_sleeve import run_live
+            run_live(rows)
+        except Exception as exc:                       # noqa: BLE001 — the scan rows are already recorded
+            logger.exception("LEAPS sleeve pass failed: %s", exc)
     if args.dry_run:
         for r in rows:
             if r.get("stage") not in ("not_near_low",):
