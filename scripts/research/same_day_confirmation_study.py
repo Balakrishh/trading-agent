@@ -1,6 +1,6 @@
 """same_day_confirmation_study.py — entry filters for the same-day momentum debit (skill 72).
 
-Replays the 0DTE SPY momentum debit on the agent's intraday chain log
+Replays the 0DTE momentum debit (SPY by default, ``--ticker``) on the agent's intraday chain log
 (skill 69) at natural fills with the live exits (target / stop 50 % of the
 debit, forced close min(15:25, close − 35 min)) and splits the trades by
 candidate filters: size of the move since 09:35, whether the last 30
@@ -9,7 +9,7 @@ prior-VIX regime and sample half. Ends with a parity check: the live
 helpers (``same_day_momentum.price_minutes_ago`` / ``confirmed``) must give
 the study's agree / disagree on every slot. research_credit_vol.md §12.
 
-    PYTHONPATH=$PWD python scripts/research/same_day_confirmation_study.py
+    PYTHONPATH=$PWD python scripts/research/same_day_confirmation_study.py [--ticker QQQ]
 """
 import sys
 from datetime import time as dtime, datetime, timedelta, date
@@ -17,6 +17,10 @@ from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import same_day_replay as r
+import argparse
+_ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+_ap.add_argument("--ticker", default="SPY")
+TICKER = _ap.parse_args().ticker.upper()
 from trading_agent.calendar_utils import session_close_et
 r.FRAC = 1.0
 def run(snaps, i0, legs, last, tgt=0.5, stp=0.5):
@@ -32,7 +36,7 @@ def run(snaps, i0, legs, last, tgt=0.5, stp=0.5):
             return 100 * pf, pf / debit
     return None
 trades = []
-for fp in sorted((Path.home() / "data/intraday_chains").glob("SPY_*.jsonl.gz")):
+for fp in r.day_files(TICKER):
     d = date.fromisoformat(fp.stem.split("_")[1].split(".")[0])
     snaps = r.load_day(fp)
     if len(snaps) < 50: continue
@@ -88,7 +92,7 @@ for x in trades:
 print("--- parity: live helpers vs study")
 from trading_agent import same_day_momentum as sdm
 mism = 0; n = 0
-for fp in sorted((Path.home() / "data/intraday_chains").glob("SPY_*.jsonl.gz")):
+for fp in r.day_files(TICKER):
     d = date.fromisoformat(fp.stem.split("_")[1].split(".")[0])
     snaps = r.load_day(fp)
     if len(snaps) < 50: continue

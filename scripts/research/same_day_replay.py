@@ -1,9 +1,9 @@
-"""same_day_replay.py — replay same-day (0DTE) SPY spreads on the logged intraday chains.
+"""same_day_replay.py — replay same-day (0DTE) spreads on the logged intraday chains.
 
 Question (2026-11-24): would same-day trades, opened and closed within the
 session, have made money in the November sell-off and the 11-23 rebound?
 Data: the agent's own intraday chain log (skill 69, ~90 s snapshots of the
-0DTE / 1DTE SPY chain, bid / ask / delta). Only a few weeks exist, so this
+0DTE / 1DTE chains of SPY, QQQ, IWM, bid / ask / delta). Only a few weeks exist, so this
 is a replay of specific days, not a validated backtest.
 
 Rules, each opened at fixed entry times on the 0DTE expiry, one per
@@ -15,7 +15,7 @@ Fills: entry and exit halfway mid → natural. Exits on mid: credit target 50 %
 of credit, stop when the loss reaches 2× credit; debit target +50 %, stop
 −50 %; otherwise close at the last snapshot ≤ 15:50.
 
-    python scripts/research/same_day_replay.py [--dir ~/data/intraday_chains]
+    python scripts/research/same_day_replay.py [--ticker SPY] [--dir ~/data/intraday_chains]
 """
 from __future__ import annotations
 
@@ -30,6 +30,12 @@ ENTRY_TIMES = (dtime(10, 0), dtime(11, 0), dtime(12, 30), dtime(14, 0))
 LAST_EXIT = dtime(15, 50)
 SHORT_DELTA, WIDTH = 0.10, 5.0
 FRAC = 0.5
+DATA_DIR = Path.home() / "data/intraday_chains"
+
+
+def day_files(ticker: str = "SPY", data_dir=DATA_DIR):
+    """The logged chain days of ``ticker``, oldest first."""
+    return sorted(Path(data_dir).expanduser().glob(f"{ticker.upper()}_*.jsonl.gz"))
 
 
 def load_day(fp: Path):
@@ -156,11 +162,12 @@ def trade(snaps, i0, rule, ref_spot):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--dir", default=str(Path.home() / "data/intraday_chains"))
+    ap.add_argument("--ticker", default="SPY")
+    ap.add_argument("--dir", default=str(DATA_DIR))
     args = ap.parse_args()
-    files = sorted(Path(args.dir).expanduser().glob("SPY_*.jsonl.gz"))
+    files = day_files(args.ticker, args.dir)
     per_rule = defaultdict(list)
-    print(f"{'day':10} {'SPY 09:35→15:50':>16} " + " ".join(f"{r:>16}" for r in RULES))
+    print(f"{'day':10} {args.ticker.upper() + ' 09:35→15:50':>16} " + " ".join(f"{r:>16}" for r in RULES))
     for fp in files:
         day = fp.stem.split("_")[1].split(".")[0]
         snaps = load_day(fp)
