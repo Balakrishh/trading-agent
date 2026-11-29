@@ -345,3 +345,11 @@ A fixed premium target caps the few large rebounds that carry the result (IWM 20
 **Same-day exits** (`scripts/research/same_day_exit_study.py`, the 34 confirmed slots): fixed +50 % +0.22 per $ (68 % win), no target +0.28 (44 % win), trails +0.16 … +0.23, weaker in the second half of the sample. No change — too few trades to prefer the noisier rule.
 
 Shipped (skill 67 §6, paper, `leaps_sleeve_mode: live`): LEAPS call when one fits 10 % of equity, else a call debit spread within 5 %; ≤ 2 positions, ≤ 20 % of equity; exits on the base stop, ≤ 60 DTE (spread 30), a year held, or a spread at 90 % of its width — no fixed profit target. ETFs (SPY, QQQ, IWM, DIA, XLF, XLE, XLK, XLV, XLI, SMH) join the scan price-only. Small samples; review after 10 closes.
+
+## 14. Same-day momentum on QQQ / IWM / DIA (2026-11-29)
+
+The replay scripts take `--ticker` (`same_day_replay.py`, `same_day_confirmation_study.py`, `same_day_exit_study.py`; SPY output unchanged). The model (`same_day_momentum_model.py --ticker`) prices σ off the ticker's own volatility index — VXN for QQQ, VXD for DIA; Yahoo has no RVX, so IWM falls back to VIX and its k = 0.75 rows are the fairer read. Regime buckets stay on VIX.
+
+Model, 2 years of hourly bars, momentum at k = 0.6, avg per $ of debit: SPY −0.15, QQQ **−0.14** with VXN (−0.04 when wrongly priced off VIX), IWM −0.01 at k = 0.6 / −0.11 at k = 0.75 (VIX), DIA −0.19. Prior VIX ≥ 25: SPY +0.16, QQQ +0.23, IWM +0.20 … +0.27, DIA +0.04. Same shape as SPY — a high-vol edge, negative in calm markets — no better once priced at the right vol.
+
+Real quotes: only 2026-11-25 and 11-27 are logged for QQQ / IWM (7–8 slots each, all confirmed; momentum debit QQQ +$33, IWM +$118). Far too few. No change: same-day stays on SPY. Rerun the confirmation and exit studies with `--ticker QQQ` / `--ticker IWM` at ~15–20 logged days each (about late December); add a ticker only if confirmed moves are positive and unconfirmed negative there too, still one same-day position at a time.

@@ -4,7 +4,7 @@ Replays the momentum debit on the logged 0DTE chains, only on slots that pass th
 confirmation, at natural fills with a 50 % stop, under fixed targets and trailing exits.
 research_credit_vol.md §13.
 
-    PYTHONPATH=$PWD python scripts/research/same_day_exit_study.py
+    PYTHONPATH=$PWD python scripts/research/same_day_exit_study.py [--ticker QQQ]
 """
 import sys
 from datetime import time as dtime, datetime, timedelta, date
@@ -12,6 +12,10 @@ from pathlib import Path
 import numpy as np
 sys.path.insert(0, "scripts/research")
 import same_day_replay as r
+import argparse
+_ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+_ap.add_argument("--ticker", default="SPY")
+TICKER = _ap.parse_args().ticker.upper()
 from trading_agent.calendar_utils import session_close_et
 from trading_agent import same_day_momentum as sdm
 r.FRAC = 1.0
@@ -40,7 +44,7 @@ RULES = {"fixed 50% (live)": ("fixed", 0.5, 0, 0.5), "fixed 80%": ("fixed", 0.8,
          "trail: arm +50%, give back 35pt": ("trail", 0.5, 0.35, 0.5),
          "trail: arm +80%, give back 30pt": ("trail", 0.8, 0.3, 0.5)}
 res = {k: [] for k in RULES}
-for fp in sorted((Path.home() / "data/intraday_chains").glob("SPY_*.jsonl.gz")):
+for fp in r.day_files(TICKER):
     d = date.fromisoformat(fp.stem.split("_")[1].split(".")[0])
     snaps = r.load_day(fp)
     if len(snaps) < 50: continue

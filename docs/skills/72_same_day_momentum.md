@@ -152,9 +152,10 @@ Preset fields (`strategy_presets.py`, all defaulted, `same_day_mode="off"`): `sa
 - `59_debit_spreads_calendars.md` — debit plan shape, executor debit recheck and close ladder reused here.
 - `62_kill_switch_drawdown_governor.md` — the halt that still applies.
 - `69_intraday_chain_log.md` — the real 0DTE quotes behind the research (SPY, QQQ, IWM from 2026-11-24).
+- `docs/plans/research_credit_vol.md` §14 — QQQ / IWM / DIA: no better than SPY once priced at their own vol; the replay scripts take `--ticker` for the rerun at ~15–20 logged days.
 - `30_profit_target_management.md` — the trail the same-day playbook skips.
 - `docs/plans/research_credit_vol.md` §11 — the evidence and its limits.
 
 ---
 
-*Last verified against repo HEAD on 2026-11-28.*
+*Last verified against repo HEAD on 2026-11-29.*
