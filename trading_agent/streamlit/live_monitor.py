@@ -3091,6 +3091,32 @@ def _custom_inputs(seed: PresetConfig) -> Dict:
                 help="Enter only when the last N minutes moved the same way as the move "
                      "since 09:35 (research_credit_vol.md §12).")
 
+        # ── LEAPS sleeve (skill 67 §6) ────────────────────────────────
+        st.markdown("**LEAPS sleeve** *(skill 67 §6 — quality stocks and ETFs at 52-week lows)*")
+        ls1, ls2, ls3 = st.columns(3)
+        with ls1:
+            leaps_on = st.checkbox(
+                "LEAPS sleeve live",
+                value=str(getattr(seed, "leaps_sleeve_mode", "off")) == "live",
+                key="cust_leaps_on",
+                help="Once a day (15:40 ET) buy a deep ITM LEAPS call — or a call debit spread "
+                     "when it does not fit — at a confirmed turn off a 52-week low. Exits on "
+                     "underlying closes: base stop, ≤ 60 DTE (spread 30), a year held.")
+            leaps_max_pos = st.number_input(
+                "Max open positions", 0, 10, int(getattr(seed, "leaps_sleeve_max_positions", 2)), 1,
+                key="cust_leaps_max_pos")
+        with ls2:
+            leaps_pct = st.slider(
+                "LEAPS premium per position", 0.02, 0.20,
+                float(getattr(seed, "leaps_sleeve_leaps_pct", 0.10)), 0.01, key="cust_leaps_pct")
+            leaps_spread_pct = st.slider(
+                "Spread debit per position", 0.01, 0.10,
+                float(getattr(seed, "leaps_sleeve_spread_pct", 0.05)), 0.01, key="cust_leaps_spread_pct")
+        with ls3:
+            leaps_total = st.slider(
+                "Sleeve total (share of equity)", 0.05, 0.40,
+                float(getattr(seed, "leaps_sleeve_max_total_pct", 0.20)), 0.01, key="cust_leaps_total")
+
         # ── Macro events + implied vs realized (skill 68) ─────────────
         st.markdown("**Macro events & implied vs realized** *(skill 68 — short premium only)*")
         mv1, mv2, mv3 = st.columns(3)
@@ -3392,6 +3418,11 @@ def _custom_inputs(seed: PresetConfig) -> Dict:
         "same_day_max_risk_pct":        float(same_day_risk),
         "same_day_debit_slippage":      float(same_day_slip),
         "same_day_confirm_min":         int(same_day_confirm),
+        "leaps_sleeve_mode":            "live" if leaps_on else "off",
+        "leaps_sleeve_leaps_pct":       float(leaps_pct),
+        "leaps_sleeve_spread_pct":      float(leaps_spread_pct),
+        "leaps_sleeve_max_positions":   int(leaps_max_pos),
+        "leaps_sleeve_max_total_pct":   float(leaps_total),
         "iron_butterfly_min_pop":       ib_min_pop,
     }
     # Only persist grids when they parse cleanly — silently fall back to

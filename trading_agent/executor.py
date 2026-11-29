@@ -1108,11 +1108,15 @@ class OrderExecutor:
                            account_balance: float = 0.0,
                            max_leg_spread_cents: float = 0.15,
                            max_leg_spread_pct_mid: float = 0.05) -> Dict:
-        """Sell-to-open one option with a limit order and wait for the fill.
+        """Open one option with a limit order and wait for the fill: sell
+        to open (Wheel CSP / covered call) or, since 2026-11-28, buy to
+        open (a LEAPS call, skill 67 §6 — the buy side mirrors every step
+        toward the ask, and the fill is recorded as a debit).
 
-        Caller (``executor_promote``) has already run the Wheel checks
-        (collateral / share coverage). Prices from live quotes: first at
-        mid, then halfway mid→bid, then at the bid. The bid attempt runs
+        Caller (``executor_promote`` / the LEAPS sleeve) has already run
+        its own checks (collateral / share coverage / sleeve budget).
+        Prices from live quotes: first at mid, then halfway mid→bid, then
+        at the bid (buy: →ask, at the ask). The bid attempt runs
         only while the live quote still passes the skill-29 width gate
         (``max_leg_spread_*``, same thresholds as the screener) — on a
         quote that widened after screening, conceding to the bid would
@@ -1124,13 +1128,15 @@ class OrderExecutor:
         order must never be journalled as an open position (the
         expiry reconciler would later book its credit as profit).
         """
-        if len(plan.legs) != 1 or plan.legs[0].action != "sell":
-            raise ValueError("execute_single_leg expects exactly one sell leg")
+        if len(plan.legs) != 1 or plan.legs[0].action not in ("sell", "buy"):
+            raise ValueError("execute_single_leg expects exactly one leg")
         leg = plan.legs[0]
+        buying = leg.action == "buy"
         verdict = RiskVerdict(
             approved=True, plan=plan, account_balance=account_balance,
             max_allowed_loss=plan.max_loss * qty,
-            checks_passed=["wheel promote checks"], checks_failed=[],
+            checks_passed=["leaps sleeve checks" if buying else "wheel promote checks"],
+            checks_failed=[],
             summary=f"{plan.strategy_name} single-leg open",
         )
         plan_path, run_id = self._save_plan(plan, verdict)
@@ -1147,28 +1153,35 @@ class OrderExecutor:
             except Exception as exc:                          # noqa: BLE001, skill-34-exempt — stale plan quote is the fallback
                 logger.warning("[%s] Live quote refresh failed (%s) — using plan quote",
                                plan.ticker, exc)
-        if bid <= 0:
+        if bid <= 0 or (buying and ask <= 0):
             return {"status": "rejected", "reason": f"no bid for {leg.symbol}",
                     "plan_file": plan_path, "run_id": run_id}
         mid = (bid + ask) / 2
-        prices = [round(mid, 2), round((mid + bid) / 2, 2)]
+        far = ask if buying else bid                          # the side we concede toward
+        prices = [round(mid, 2), round((mid + far) / 2, 2)]
         if _leg_spread_too_wide(bid, ask, max_leg_spread_cents, max_leg_spread_pct_mid):
-            logger.warning("[%s] Live quote %.2f/%.2f too wide — skipping the bid attempt",
-                           plan.ticker, bid, ask)
+            logger.warning("[%s] Live quote %.2f/%.2f too wide — skipping the %s attempt",
+                           plan.ticker, bid, ask, "ask" if buying else "bid")
         else:
-            prices.append(round(bid, 2))
-        intent = "sell_to_open"
+            prices.append(round(far, 2))
+        if buying and plan.max_debit:
+            prices = [p for p in prices if p <= float(plan.max_debit) + 1e-9]
+            if not prices:
+                return {"status": "rejected", "plan_file": plan_path, "run_id": run_id,
+                        "reason": f"live mid {mid:.2f} above the cap {float(plan.max_debit):.2f}"}
+        side, intent = ("buy", "buy_to_open") if buying else ("sell", "sell_to_open")
         last: Dict = {}
         for i, price in enumerate(dict.fromkeys(prices)):     # dedupe, keep order
             cid = f"ta-{run_id[:8]}-{uuid.uuid4().hex[:12]}"
             payload = {
-                "symbol": leg.symbol, "qty": str(qty), "side": "sell",
+                "symbol": leg.symbol, "qty": str(qty), "side": side,
                 "type": "limit", "limit_price": f"{price:.2f}",
                 "time_in_force": "day", "position_intent": intent,
                 "client_order_id": cid,
             }
-            logger.info("[%s] Submitting %s sell-to-open %s @ %.2f (attempt %d)",
-                        plan.ticker, plan.strategy_name, leg.symbol, price, i + 1)
+            logger.info("[%s] Submitting %s %s %s @ %.2f (attempt %d)",
+                        plan.ticker, plan.strategy_name, intent.replace("_", "-"),
+                        leg.symbol, price, i + 1)
             last = self._submit_order_with_idempotency(
                 plan=plan, plan_path=plan_path, run_id=run_id,
                 order_payload=payload, client_order_id=cid)
@@ -1177,7 +1190,7 @@ class OrderExecutor:
             status = self._await_fill(last["order_id"])
             if status == "filled":
                 fill = self._order_fill_price(last["order_id"]) or price
-                self._record_fill_credit(plan_path, run_id, plan, fill)
+                self._record_fill_credit(plan_path, run_id, plan, -fill if buying else fill)
                 return {**last, "status": "filled", "limit_price": price,
                         "fill_price": fill, "qty": qty,
                         "plan_file": plan_path, "run_id": run_id}
@@ -1596,15 +1609,18 @@ class OrderExecutor:
     def _submit_close_order(self, spread, legs_payload, qty: int,
                             price: float) -> Optional[Dict]:
         if len(legs_payload) == 1:
-            # Single-leg (Wheel CSP / covered call): plain limit order —
-            # Alpaca's mleg class needs ≥ 2 legs. Same debit-positive price.
+            # Single-leg (Wheel CSP / covered call / LEAPS call): plain limit
+            # order — Alpaca's mleg class needs ≥ 2 legs. A plain order's
+            # limit is always positive: the mleg sign convention (negative =
+            # net credit) made a long leg's sell-to-close "-3.76", rejected
+            # with HTTP 422 (2026-11-25, the legged-out 708 call).
             leg = legs_payload[0]
             payload = {
                 "symbol": leg["symbol"],
                 "qty": str(qty),
                 "side": leg["side"],
                 "type": "limit",
-                "limit_price": f"{price:.2f}",
+                "limit_price": f"{abs(price):.2f}",
                 "time_in_force": "day",
                 "position_intent": leg["position_intent"],
                 "client_order_id": f"ta-close-{uuid.uuid4().hex[:12]}",

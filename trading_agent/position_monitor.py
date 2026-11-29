@@ -90,6 +90,9 @@ REGULAR_OPEN_ET = "09:30"
 CREDIT_VERTICALS = frozenset({"Bull Put Spread", "Bear Call Spread"})
 VOL_BAND_PUT_PLAYBOOK = "vol_band_put"
 SAME_DAY_PLAYBOOK = "same_day_momentum"       # skill 72; same string as same_day_momentum.PLAYBOOK
+# Skill 67 §6 (2026-11-28): the LEAPS sleeve manages its own exits once a
+# day on underlying closes; the cycle monitor holds these positions.
+SLEEVE_PLAYBOOK = "quality_lows"              # same string as leaps_sleeve.PLAYBOOK
 
 # Which regime each strategy is compatible with
 STRATEGY_REGIME_MAP = {
@@ -1210,6 +1213,8 @@ class PositionMonitor:
                 # Malformed timestamp — fall through, don't crash.
                 pass
 
+        if spread.playbook == SLEEVE_PLAYBOOK:
+            return (ExitSignal.HOLD, "LEAPS sleeve position — exits run in the daily sleeve pass (skill 67 §6)")
         # --- Wheel legs (CSP / covered call) — skill 40 §2.9 ------------
         # Assignment is part of the plan, so the spread rules that close
         # near the strike or before expiry (strike proximity, DTE safety,
@@ -1368,6 +1373,7 @@ class PositionMonitor:
                     # agent's total-risk cap sums these (2026-10-05).
                     "max_loss": s.max_loss,
                     "contracts": s.contracts_open,
+                    "playbook": s.playbook,       # append-only (2026-11-28)
                 }
                 for s in spreads
             ],

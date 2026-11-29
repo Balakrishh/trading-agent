@@ -218,15 +218,18 @@ def _eod_session_due(now_et: datetime) -> bool:
 
 
 def _holds_ticker(monitor_results: Dict, ticker: str) -> bool:
-    """Any open position on ``ticker`` left after this cycle's closes.
-    The per-ticker cap set only blocks a ticker at its cap, so the
+    """Any open same-day position on ``ticker`` left after this cycle's
+    closes. The per-ticker cap set only blocks a ticker at its cap, so the
     same-day stage (one position at a time, skill 72) checks this too —
-    2026-11-25 14:00 opened while a legged-out SPY call was held."""
+    2026-11-25 14:00 opened while a legged-out SPY call was held. Other
+    playbooks (a LEAPS sleeve SPY call held for months) do not block it."""
     held = sum(1 for p in (monitor_results or {}).get("positions") or []
-               if p.get("underlying") == ticker)
+               if p.get("underlying") == ticker
+               and p.get("playbook", "same_day_momentum") == "same_day_momentum")
     closed = sum(1 for c in (monitor_results or {}).get("closed") or []
                  if isinstance(c, dict) and c.get("underlying") == ticker
-                 and not c.get("deferred"))
+                 and not c.get("deferred")
+                 and c.get("playbook", "same_day_momentum") == "same_day_momentum")
     return held > closed
 
 class TradingAgent:
@@ -3106,7 +3109,8 @@ class TradingAgent:
                             "avg_entry": float(l.avg_entry_price)} for l in s.legs]
                 pt.track_excursion(st, self.position_monitor._profit_pl(s),
                                    natural=getattr(s, "net_natural_pl", None))
-                same_day = getattr(s, "playbook", "") == "same_day_momentum"   # skill 72: no trail
+                # skill 72: no trail; skill 67 §6: the LEAPS sleeve runs its own exits
+                same_day = getattr(s, "playbook", "") in ("same_day_momentum", "quality_lows")
                 if kind == "wheel" or not trail_on or same_day:   # excursion only (backlog D2)
                     st.last_pl = round(self.position_monitor._profit_pl(s), 2)
                     states[key] = st
