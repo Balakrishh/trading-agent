@@ -75,6 +75,8 @@ The supervisor installs a `SIGTERM` handler that forwards the signal to the chil
 
 ## 4. Edge Cases / Guardrails
 
+- **NYSE half days (2026-11-28).** `is_within_market_hours` caps the session at the day's real close + `close_buffer_min` (5) via the profile's `session_close` hook (`calendar_utils.session_close_et`): on 2026-11-27 (13:00 close) the agent cycled until 16:05 on stale quotes and skipped that day's end-of-day recap. A profile without the hook, or a calendar failure, keeps the fixed 09:25–16:05 window. The 12-hour idle wake-ups on weekends and holidays still run the agent once; it exits at the guard and — since the same date — sends no recap (skill 32 §3.8).
+
 - **No executor imports.** The supervisor is a spawner. Conformance test AST-walks `agent_supervisor.py` and rejects any reference to `submit_order`, `place_order`, `OrderExecutor`, or `trading_agent.executor`.
 - **Sleep is bounded.** A bug in `is_trading_day` (e.g. an incorrect holiday list) can never put the supervisor to sleep for more than 12 hours.
 - **Consecutive-holiday cap.** The while-loop is capped at 14 iterations so a broken calendar library can't infinite-loop.
@@ -96,4 +98,4 @@ The supervisor installs a `SIGTERM` handler that forwards the signal to the chil
 
 ---
 
-*Last verified against repo HEAD on 2026-10-15.*
+*Last verified against repo HEAD on 2026-11-28.*

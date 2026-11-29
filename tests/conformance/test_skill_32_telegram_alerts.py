@@ -491,10 +491,12 @@ def test_skill_32_agent_send_helper_exists() -> None:
     )
 
 
-def test_skill_32_eod_gated_on_post_market_or_weekend() -> None:
-    """Skill 32 §3.8: pre-market shutdowns (weekday before 16:00) must
-    NOT fire the recap. Otherwise a Monday-morning startup would send
-    Friday's data wrapped in a Monday date label."""
+def test_skill_32_eod_gated_on_the_session_close() -> None:
+    """Skill 32 §3.8: pre-market shutdowns must NOT fire the recap
+    (a Monday-morning startup would send Friday's data under a Monday
+    label), and neither may weekend / holiday wake-ups (2026-11-28:
+    "End-of-Day Summary — Saturday"). The gate is ``_eod_session_due``:
+    an NYSE session day at or after its close."""
     from pathlib import Path
     repo_root = Path(__file__).resolve().parents[2]
     src = (repo_root / "trading_agent" / "agent.py").read_text(
@@ -503,11 +505,16 @@ def test_skill_32_eod_gated_on_post_market_or_weekend() -> None:
     helper_start = src.find("def _maybe_send_eod_summary")
     helper_end = src.find("\n    def ", helper_start + 1)
     body = src[helper_start:helper_end if helper_end > 0 else None]
-    # Pin the post-16:00 weekday gate (or weekend pass-through)
-    assert "is_weekday" in body and "now_et.hour < 16" in body, (
-        "Skill 32 §3.8: pre-market weekday gate must be present. "
-        "Otherwise the recap fires before any trades happen today."
+    assert "_eod_session_due(now_et)" in body, (
+        "Skill 32 §3.8: the session-close gate must be present. "
+        "Otherwise the recap fires before the close or on closed days."
     )
+    from trading_agent.agent import _eod_session_due
+    from trading_agent.market_hours import EASTERN
+    from datetime import datetime
+    assert not _eod_session_due(datetime(2026, 11, 30, 4, 5, tzinfo=EASTERN))   # Monday pre-market
+    assert not _eod_session_due(datetime(2026, 11, 28, 4, 5, tzinfo=EASTERN))   # Saturday
+    assert _eod_session_due(datetime(2026, 11, 30, 16, 5, tzinfo=EASTERN))
 
 
 def test_skill_32_send_telegram_alert_forwards_ticker() -> None:

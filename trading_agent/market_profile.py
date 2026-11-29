@@ -30,14 +30,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, time as dtime
-from typing import Callable
+from typing import Callable, Optional
 
 try:
     from zoneinfo import ZoneInfo
 except ImportError:
     from backports.zoneinfo import ZoneInfo
 
-from trading_agent.calendar_utils import is_trading_day
+from trading_agent.calendar_utils import is_trading_day, session_close_et
 
 
 @dataclass(frozen=True)
@@ -68,6 +68,13 @@ class MarketProfile:
 
     # Currency tag used in journal entries and reporting.
     currency: str = "USD"
+
+    # Append-only (2026-11-28): the day's real close (``date -> time`` in
+    # ``timezone``, None when not a session). An earlier close than
+    # ``close_time`` − buffer (the NYSE 13:00 half days) ends the session
+    # at that close + ``close_buffer_min``. None = always ``close_time``.
+    session_close: Optional[Callable[[date], Optional[dtime]]] = None
+    close_buffer_min: int = 5
 
     # ------------------------------------------------------------------
     # Convenience views
@@ -110,6 +117,7 @@ US_MARKET_PROFILE = MarketProfile(
     trading_days_per_year=252,
     contract_multiplier=100,
     currency="USD",
+    session_close=session_close_et,
 )
 
 

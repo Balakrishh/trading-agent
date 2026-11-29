@@ -24,10 +24,13 @@ next invocation.
 
 from __future__ import annotations
 
-from datetime import datetime
+import logging
+from datetime import datetime, timedelta
 from typing import Optional
 
 from trading_agent.market_profile import MarketProfile, US_MARKET_PROFILE
+
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -68,7 +71,29 @@ def is_within_market_hours(now: Optional[datetime] = None,
         hour=profile.close_hour, minute=profile.close_minute,
         second=0, microsecond=0,
     )
+    early = session_close_boundary(now, profile)
+    if early is not None and early < close_boundary:
+        close_boundary = early
     return open_boundary <= now <= close_boundary
+
+
+def session_close_boundary(now: datetime,
+                           profile: MarketProfile = US_MARKET_PROFILE) -> Optional[datetime]:
+    """Today's real close + ``close_buffer_min`` (tz-aware, profile TZ), or
+    None when the profile has no ``session_close`` or the calendar fails.
+    On 2026-11-27 (13:00 close) the agent cycled until 16:05 and skipped
+    the end-of-day summary; this ends that session at 13:05."""
+    if profile.session_close is None:
+        return None
+    try:
+        cut = profile.session_close(now.date())
+    except Exception as exc:                                  # noqa: BLE001, skill-34-exempt — fall back to the regular close
+        logger.warning("Session close unavailable (%s) — using %s", exc, profile.close_time)
+        return None
+    if cut is None:
+        return None
+    return now.replace(hour=cut.hour, minute=cut.minute, second=0, microsecond=0) + timedelta(
+        minutes=profile.close_buffer_min)
 
 
 # ---------------------------------------------------------------------------
