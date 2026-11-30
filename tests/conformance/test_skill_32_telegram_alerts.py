@@ -208,6 +208,39 @@ def test_skill_32_open_alert_body_carries_essentials() -> None:
         )
 
 
+def test_skill_32_open_alert_debit_reads_as_paid() -> None:
+    """Skill 32 §3.6 (2026-11-30): a debit open (net_credit < 0) shows
+    the debit paid, the long and short legs and the exit plan — no
+    negative "Credit", no C/W ratio."""
+    from trading_agent.telegram_notifier import TelegramNotifier
+    n = TelegramNotifier(token="t", chat_id="c")
+    captured = []
+    n._send = lambda text, *, channel="info": (captured.append(text), True)[1]
+    n.notify_position_opened(
+        ticker="SPY", strategy="Put Debit Spread", regime="same-day momentum",
+        net_credit=-1.63, max_loss=163.0, spread_width=5.0,
+        expiration="2026-11-30 (10:00 slot)", short_strikes="$726P",
+        thesis="move down", long_strikes="$731P",
+        exits="target +50% / stop −50% · closes by 15:25 ET")
+    msg = captured[-1]
+    for piece in ("<b>Debit:</b> $1.63", "$163.00", "<b>Long:</b> <code>$731P</code>",
+                  "<b>Short:</b> <code>$726P</code>", "<b>Exits:</b> target +50%", "(10:00 slot)"):
+        assert piece in msg, (piece, msg)
+    assert "Credit" not in msg and "C/W" not in msg and "-1.63" not in msg
+    # A single long leg (LEAPS call) has no Short part.
+    n.notify_position_opened("NFLX", "LEAPS Call", "LEAPS sleeve", -18.4, 1840.0, 0.0,
+                             "2028-01-21", "—", "lows", long_strikes="$50C")
+    assert "Short" not in captured[-1] and "Exits" not in captured[-1]
+
+
+def test_skill_32_leg_strikes() -> None:
+    from types import SimpleNamespace as L
+    from trading_agent.telegram_notifier import leg_strikes
+    legs = [L(strike=731.0, action="buy", option_type="put"), L(strike=726.0, action="sell", option_type="put")]
+    assert leg_strikes(legs, "buy") == "$731P" and leg_strikes(legs, "sell") == "$726P"
+    assert leg_strikes(legs[:1], "sell") == "—"
+
+
 def test_skill_32_close_alert_body_distinguishes_profit_loss() -> None:
     """Skill 32 §3.6: profit and loss close alerts must visually differ
     (emoji + % surface) so the operator knows at a glance."""

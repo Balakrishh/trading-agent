@@ -130,8 +130,11 @@ def notify_position_opened(self, ticker: str, strategy: str,
                            regime: str, net_credit: float,
                            max_loss: float, spread_width: float,
                            expiration: str, short_strikes: str,
-                           thesis: str) -> bool:
+                           thesis: str, long_strikes: str = "",
+                           exits: str = "") -> bool:
 ```
+
+Debit opens (2026-11-30): when `net_credit < 0` (same-day momentum, LEAPS sleeve, debit spreads, calendars) the body reads `Debit: $1.63 · Max loss: $163.00`, `Long: $731P · Short: $726P` (the Short part dropped for a single long leg) and an optional `Exits:` line — no negative "Credit", no C/W ratio. Credit opens are unchanged. Every caller builds the strike lists with `leg_strikes(plan.legs, "buy" | "sell")` (`telegram_notifier.py`). Exit lines: same-day `target +50% / stop −50% · closes by 15:25 ET` (the effective close on a half day; skill 72); LEAPS sleeve `close below $<stop> · ≤ 60 DTE · 365 days held · no profit target`, its spread `… · 90% of width · ≤ 30 DTE …` (`leaps_sleeve._exit_line`, skill 67 §6). Regular entries send no exit line.
 
 ```python
 # trading_agent/telegram_notifier.py
@@ -197,6 +200,7 @@ Renders one red-bordered HTML block listing every stuck ticker with time, strate
 ## 4. Edge Cases / Guardrails
 
 - **Notifier silently no-op when env unset.** `is_active` returns False, every `notify_*` returns False, `_send_telegram_alert` short-circuits before the network call. Existing installs that don't set `TELEGRAM_BOT_TOKEN` see zero behavior change.
+- **Debit open alert.** A negative `net_credit` switches the open body to the debit layout; a zero credit keeps the credit layout. `leg_strikes` returns "—" when no leg matches, and a "—" short list drops the Short part.
 - **5-second timeout protects the cycle.** A slow Telegram API can't make a cycle miss its tick. Hard cap; no retries.
 - **Bare `Exception` catch in `_send`.** Network, JSON, DNS, timeout, schema — anything Telegram-side becomes a single WARNING log line and a `False` return. The agent's primary job (execute trades) must never fail because the paging system has a problem.
 - **Dedup fail-open.** If the journal can't be read (file corruption, permission, etc.), `_telegram_alert_already_sent_today` returns False — preferring one extra alert over zero. Operator-side noise is recoverable; a missed stuck-position alert is not.
@@ -219,4 +223,4 @@ Renders one red-bordered HTML block listing every stuck ticker with time, strate
 
 ---
 
-*Last verified against repo HEAD on 2026-11-28.*
+*Last verified against repo HEAD on 2026-11-30.*

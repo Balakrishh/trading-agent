@@ -221,6 +221,9 @@ def test_stage_buys_in_the_direction_of_the_move(tmp_path, monkeypatch):
     row = me.journal_kb.rows[-1]
     assert row["raw_signal"]["playbook"] == sdm.PLAYBOOK and row["raw_signal"]["prior_vix"] == 27.0
     assert len(me.alerts) == 1 and me.alerts[0]["expiration"] == "2026-11-24 (10:00 slot)"
+    a = me.alerts[0]
+    assert a["net_credit"] < 0 and a["long_strikes"].endswith("C") and a["short_strikes"].endswith("C")
+    assert a["exits"] == "target +50% / stop −50% · closes by 15:25 ET"
     # Same slot, next cycle: no second attempt.
     assert _run(me)[0] is None
 

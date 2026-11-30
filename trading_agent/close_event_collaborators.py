@@ -422,7 +422,8 @@ class CloseAlertNotifier:
                                regime: str, net_credit: float,
                                max_loss: float, spread_width: float,
                                expiration: str, short_strikes: str,
-                               thesis: str) -> None:
+                               thesis: str, long_strikes: str = "",
+                               exits: str = "") -> None:
         """Fires the position_opened Telegram alert on a successful
         broker submission (action='submitted'). Dedup'd by
         ``ticker:expiration`` per UTC day so re-submissions on the
@@ -442,6 +443,8 @@ class CloseAlertNotifier:
             expiration=expiration,
             short_strikes=short_strikes,
             thesis=thesis,
+            long_strikes=long_strikes,
+            exits=exits,
         )
 
     def notify_roll_open_failed(self, *, ticker: str, strategy: str,
