@@ -353,3 +353,9 @@ The replay scripts take `--ticker` (`same_day_replay.py`, `same_day_confirmation
 Model, 2 years of hourly bars, momentum at k = 0.6, avg per $ of debit: SPY −0.15, QQQ **−0.14** with VXN (−0.04 when wrongly priced off VIX), IWM −0.01 at k = 0.6 / −0.11 at k = 0.75 (VIX), DIA −0.19. Prior VIX ≥ 25: SPY +0.16, QQQ +0.23, IWM +0.20 … +0.27, DIA +0.04. Same shape as SPY — a high-vol edge, negative in calm markets — no better once priced at the right vol.
 
 Real quotes: only 2026-11-25 and 11-27 are logged for QQQ / IWM (7–8 slots each, all confirmed; momentum debit QQQ +$33, IWM +$118). Far too few. No change: same-day stays on SPY. Rerun the confirmation and exit studies with `--ticker QQQ` / `--ticker IWM` at ~15–20 logged days each (about late December); add a ticker only if confirmed moves are positive and unconfirmed negative there too, still one same-day position at a time.
+
+## 15. Does the first half hour predict the day? (2026-11-30)
+
+`scripts/research/first_half_hour_study.py` — SPY 30-minute bars from Alpaca, 2016-01 … 2026-11-27, 2,339 sessions with a 09:30 bar. Days down in the first 30 minutes (n = 1,130): close below the open 60 %, below the prior close 56 % (73 % when already below it at 10:00) — but **close below the 10:00 price only 48 %**, average 10:00 → close 0.00 %, next 0.3 % move down 53 %. The same in every period (2016–19 45 %, 2020–22 50 %, 2023–26 50 %), every size of early drop and every prior-VIX bucket (46–51 %). The early drop is already in the price at 10:00; the rest of the day is a coin flip.
+
+The 10:00 slot's 30-minute confirmation can only look back to the 09:35 reference, so it repeats the open-move test and screens nothing. Paper preset from 2026-11-30: `same_day_entry_times_et` 11:00 / 12:30 / 14:00 (code default unchanged). Prompted by the 11-30 10:00 put debit (prior VIX 23.8).
