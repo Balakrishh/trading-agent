@@ -44,6 +44,15 @@ from typing import Optional
 import requests
 
 
+def leg_strikes(legs, action: str) -> str:
+    """Strikes of the plan legs with ``action`` ("buy" / "sell"), as
+    ``$731P, $726P`` (P / C from ``option_type``), or "—" when none.
+    Feeds the position-opened alert (skill 32 §3.6)."""
+    out = [f"${l.strike:g}{str(getattr(l, 'option_type', '') or '')[:1].upper()}"
+           for l in legs if l.action == action]
+    return ", ".join(out) or "—"
+
+
 def _html_escape(text: str) -> str:
     """Escape <, >, & for safe inclusion inside a Telegram HTML payload."""
     return _html.escape(text or "", quote=False)
@@ -416,18 +425,33 @@ class TelegramNotifier:
                                regime: str, net_credit: float,
                                max_loss: float, spread_width: float,
                                expiration: str, short_strikes: str,
-                               thesis: str) -> bool:
+                               thesis: str, long_strikes: str = "",
+                               exits: str = "") -> bool:
         """A new spread was just submitted to Alpaca. Tells the operator
-        what was opened, why, and the immediate risk profile."""
-        cw_ratio = (net_credit / spread_width) if spread_width else 0.0
+        what was opened, why, and the immediate risk profile.
+
+        A debit (``net_credit`` < 0: same-day momentum, LEAPS sleeve,
+        debit spreads) reads as the price paid with the long and short
+        legs; credit-only fields (C/W) are dropped. ``exits`` is an
+        optional one-line exit plan."""
+        if net_credit < 0:
+            legs = f"<b>Long:</b> <code>{long_strikes or '—'}</code>"
+            if short_strikes and short_strikes != "—":
+                legs += f"  ·  <b>Short:</b> <code>{short_strikes}</code>"
+            head = (f"<b>Debit:</b> ${-net_credit:.2f}  ·  "
+                    f"<b>Max loss:</b> ${max_loss:.2f}\n{legs}\n")
+        else:
+            cw_ratio = (net_credit / spread_width) if spread_width else 0.0
+            head = (f"<b>Credit:</b> ${net_credit:.2f}  ·  "
+                    f"<b>Max loss:</b> ${max_loss:.2f}  ·  "
+                    f"<b>C/W:</b> {cw_ratio:.0%}\n"
+                    f"<b>Short strikes:</b> <code>{short_strikes}</code>\n")
         text = (
             f"✅ <b>{ticker} {strategy} OPENED</b>\n"
             f"<b>Regime:</b> {regime}\n"
-            f"<b>Credit:</b> ${net_credit:.2f}  ·  "
-            f"<b>Max loss:</b> ${max_loss:.2f}  ·  "
-            f"<b>C/W:</b> {cw_ratio:.0%}\n"
-            f"<b>Short strikes:</b> <code>{short_strikes}</code>\n"
-            f"<b>Expiration:</b> {expiration}\n\n"
+            f"{head}"
+            + (f"<b>Exits:</b> {exits}\n" if exits else "")
+            + f"<b>Expiration:</b> {expiration}\n\n"
             f"<b>Why</b>\n"
             f"<i>{thesis[:400]}</i>"
         )

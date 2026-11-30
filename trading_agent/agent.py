@@ -87,7 +87,7 @@ from trading_agent.defensive_roll_evaluator import (
     evaluate_defensive_roll,
 )
 from trading_agent.executor import OrderExecutor
-from trading_agent.telegram_notifier import TelegramNotifier
+from trading_agent.telegram_notifier import TelegramNotifier, leg_strikes
 from trading_agent.journal_reader import JournalReader
 from trading_agent.position_monitor import (
     PositionMonitor, ExitSignal, SpreadPosition, IMMEDIATE_EXIT_SIGNALS,
@@ -2472,13 +2472,19 @@ class TradingAgent:
         """Telegram "position opened" for a same-day entry. The slot goes in
         the expiration text: the alert dedups on ticker + expiration per
         day, and up to four same-day SPY entries share one expiry."""
+        from trading_agent import same_day_momentum as sdm
         try:
+            pre = self.preset
+            cut = sdm.effective_close(date.fromisoformat(str(plan.expiration)), pre.same_day_close_et)
             self._close_alerts.notify_position_opened(
                 ticker=plan.ticker, strategy=plan.strategy_name, regime="same-day momentum",
                 net_credit=float(plan.net_credit or 0.0), max_loss=float(plan.max_loss or 0.0),
                 spread_width=float(plan.spread_width or 0.0),
                 expiration=f"{plan.expiration} ({slot} slot)",
-                short_strikes=", ".join(f"${l.strike:g}" for l in plan.legs if l.action == "sell") or "—",
+                short_strikes=leg_strikes(plan.legs, "sell"),
+                long_strikes=leg_strikes(plan.legs, "buy"),
+                exits=(f"target +{pre.same_day_target_pct:.0%} / stop −{pre.same_day_stop_pct:.0%}"
+                       f" · closes by {cut.strftime('%H:%M') if cut else pre.same_day_close_et} ET"),
                 thesis=plan.reasoning)
         except Exception as exc:  # noqa: skill-34-exempt — alert is best-effort; the order and journal row exist
             logger.warning("[%s] same-day open alert not sent: %s", plan.ticker, exc)
@@ -3695,10 +3701,7 @@ class TradingAgent:
         # (different expiration) still alerts but the same dry-run
         # plan being re-emitted cycle after cycle does not.
         if action in ("submitted", "dry_run") and plan.valid:
-            short_strikes_str = ", ".join(
-                f"${l.strike:g}" for l in plan.legs
-                if l.action == "sell"
-            ) or "—"
+            short_strikes_str = leg_strikes(plan.legs, "sell")
             exp_str = str(plan.expiration or "")
             # Item 6: typed wrapper — no send_fn=... indirection.
             self._close_alerts.notify_position_opened(
@@ -3710,6 +3713,7 @@ class TradingAgent:
                 spread_width=float(plan.spread_width or 0.0),
                 expiration=exp_str,
                 short_strikes=short_strikes_str,
+                long_strikes=leg_strikes(plan.legs, "buy"),
                 thesis=str(thesis or ""),
             )
 

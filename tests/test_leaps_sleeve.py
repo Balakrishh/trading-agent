@@ -155,6 +155,12 @@ def test_run_opens_a_leaps_and_records_the_stop(tmp_path):
     sub = rows[-1]
     assert sub["action"] == "submitted" and sub["raw_signal"]["playbook"] == ls.PLAYBOOK
     assert sent[0][0] == "open" and sent[0][1]["regime"] == "LEAPS sleeve"
+    assert sent[0][1]["short_strikes"] == "—" and sent[0][1]["long_strikes"].endswith("C")
+    assert sent[0][1]["exits"] == "close below $56.49 · ≤ 60 DTE · 365 days held · no profit target"
+
+
+def test_exit_line_spread():
+    assert ls._exit_line("call_spread", 100.0) == "close below $100.00 · 90% of width · ≤ 30 DTE · 365 days held"
 
 
 def test_run_spread_path_restores_executor_risk(tmp_path):

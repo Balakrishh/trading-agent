@@ -32,6 +32,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from trading_agent.telegram_notifier import leg_strikes
+
 logger = logging.getLogger(__name__)
 
 PLAYBOOK = "quality_lows"            # == position_monitor.SLEEVE_PLAYBOOK
@@ -51,6 +53,15 @@ class SleeveExits:
 
 
 DEFAULT_EXITS = SleeveExits()
+
+
+def _exit_line(kind: str, stop: float, ex: SleeveExits = DEFAULT_EXITS) -> str:
+    """The exit plan for the position-opened alert (skill 32 §3.6)."""
+    if kind == LEAPS:
+        return (f"close below ${stop:,.2f} · ≤ {ex.leaps_exit_dte} DTE · "
+                f"{ex.max_hold_days} days held · no profit target")
+    return (f"close below ${stop:,.2f} · {ex.spread_take_pct_of_width:.0%} of width · "
+            f"≤ {ex.spread_exit_dte} DTE · {ex.max_hold_days} days held")
 
 
 @dataclass
@@ -348,7 +359,8 @@ def _enter(rows, st: SleeveState, deps, today, out, cfg) -> None:
         deps.notify_open(ticker=row["ticker"], strategy=plan.strategy_name, regime="LEAPS sleeve",
                          net_credit=float(plan.net_credit), max_loss=float(choice["cost"]),
                          spread_width=float(plan.spread_width), expiration=plan.expiration,
-                         short_strikes=", ".join(f"${l.strike:g}" for l in plan.legs if l.action == "sell") or "—",
+                         short_strikes=leg_strikes(plan.legs, "sell"), long_strikes=leg_strikes(plan.legs, "buy"),
+                         exits=_exit_line(choice["kind"], state[row["ticker"]].stop),
                          thesis=plan.reasoning)
         out["entries"].append({"ticker": row["ticker"], "structure": choice["kind"],
                                "contracts": choice["contracts"], "cost": choice["cost"]})
