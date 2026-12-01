@@ -134,6 +134,7 @@ Preset fields (`strategy_presets.py`, all defaulted, `same_day_mode="off"`): `sa
 - **Existing SPY position or pending order** — skipped; a submitted same-day order adds SPY to the cycle's dedup set, so the regular pipeline cannot stack an SPY order that cycle. The cap set only holds a ticker at its per-ticker cap (2), so the stage also checks `_holds_ticker` (any open position on the ticker after this cycle's closes; a deferred close still counts) — 2026-11-25 14:00 opened while a legged-out 708 call was held.
 - **Hourly entry limit** — same-day submissions do not count toward `max_new_entries_per_hour` (`submissions_since(exclude_playbooks=…)`; skill 61): on 2026-11-25 each same-day entry blocked QQQ / IWM / DIA for an hour (~256 skips).
 - **Move confirmation (2026-11-28)** — a slot trades only when the last `same_day_confirm_min` minutes moved the same way as the move since 09:35 (`price_minutes_ago` + `confirmed`); otherwise `skipped_same_day`, "last 30 min down against the call move since 09:35". Logged 0DTE quotes, 52 trades: +0.22 per $ when they agree, −0.11 when not, in both VIX regimes (research_credit_vol.md §12). Every cycle from 09:35 appends `[HH:MM:SS, implied spot]` to the state's `spots`; with nothing that old (the 10:00 slot looks back to 09:30) the 09:35 reference is the past price, so the 10:00 slot always confirms — the research's rule. The paper preset drops the 10:00 slot (2026-11-30: `same_day_entry_times_et` 11:00 / 12:30 / 14:00): there the confirmation repeats the open move, and 10 years of SPY 30-minute bars show the first 30 minutes do not predict 10:00 → close (down days close under 10:00 48 %; research_credit_vol.md §15). A flat recent move does not confirm. After an agent restart mid-session the history starts at the restart; the first lookbacks then use the reference. Every slot row carries `confirm_min`, `price_confirm_ago`, `confirmed` — also with the check off (0), for comparison.
+- **Gamma wall, recorded only (2026-12-01)** — every slot row (traded or skipped) carries `gamma_date`, `gamma_wall`, `gamma_wall_room` from `sdm.gamma_wall(gamma_exposure.latest_rows(), …)`: the prior session's call wall for a call, put wall for a put (skill 68); room > 0 = wall still ahead in dollars, ≤ 0 = already through. All None without a row dated on or before today, or when the read fails (logged warning; the slot trades without it). The open alert's exit line ends with `call wall $740 ($1.82 ahead)` (`sdm.wall_text`). No rule uses it: 10 years of SPY bars show no effect from room to ordinary levels (prior-day high / low / close, opening range, session extremes; trades beyond every level did slightly better), and the logged quotes hold only 20 wall trades, one with the wall within $3 ahead (research_credit_vol.md §16). Review after ~30 trades: skip when the wall is < ~$2 ahead, or sell the strike at the wall.
 - **Exits stay at 50 % / 50 % (2026-11-28)** — on the 34 confirmed slots, no target made +0.28 per $ at a 44 % win rate and trailing exits +0.16 … +0.23 (weaker in the second half), against +0.22 at 68 % for the fixed target (research_credit_vol.md §13). Revisit at ~100 trades.
 - **Overlapping strikes** — consecutive slots can share a strike (703/708 then 708/713); grouping claims complete plans first (skill 28 §4), so the newer spread keeps both legs.
 - **Total risk cap** — skipped when less than one trade's risk (`same_day_max_risk_pct` × equity) is left under `max_total_risk_pct`; the submitted risk counts toward the regular pipeline's budget the same cycle.
@@ -148,6 +149,7 @@ Preset fields (`strategy_presets.py`, all defaulted, `same_day_mode="off"`): `sa
 
 ## 5. Cross-References
 
+- `68_macro_events_vrp_credit_gamma.md` — the daily call / put walls recorded on each slot row.
 - `58_market_state_playbook.md` — the gate this stage deliberately sits outside.
 - `59_debit_spreads_calendars.md` — debit plan shape, executor debit recheck and close ladder reused here.
 - `62_kill_switch_drawdown_governor.md` — the halt that still applies.
@@ -158,4 +160,4 @@ Preset fields (`strategy_presets.py`, all defaulted, `same_day_mode="off"`): `sa
 
 ---
 
-*Last verified against repo HEAD on 2026-11-30.*
+*Last verified against repo HEAD on 2026-12-01.*

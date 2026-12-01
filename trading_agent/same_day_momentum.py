@@ -142,6 +142,33 @@ def _yf_vix_closes() -> Dict[date, float]:
     return {ts.date(): float(v) for ts, v in h["Close"].dropna().items()}
 
 
+def gamma_wall(rows: Dict[str, Dict], ticker: str, side: Optional[str], spot: float,
+               today: date) -> Dict[str, Optional[float]]:
+    """The dealer-gamma wall in the trade's direction (skill 68), recorded on
+    every same-day slot row — no rule uses it yet (2026-12-01; review after
+    ~30 trades). ``rows`` is ``gamma_exposure.latest_rows()``. Call side →
+    ``call_wall`` (resistance), put side → ``put_wall`` (support).
+    ``gamma_wall_room`` > 0: the wall is still ahead of the trade by that
+    many dollars; ≤ 0: price is already through it. All None when no row
+    dated on or before ``today`` exists or the wall is missing."""
+    out: Dict[str, Optional[float]] = {"gamma_date": None, "gamma_wall": None, "gamma_wall_room": None}
+    row = rows.get(ticker) or {}
+    wall = row.get("call_wall" if side == "call" else "put_wall") if side else None
+    if wall is None or not row.get("date") or str(row["date"]) > today.isoformat():
+        return out
+    room = (float(wall) - spot) if side == "call" else (spot - float(wall))
+    return {"gamma_date": str(row["date"]), "gamma_wall": float(wall), "gamma_wall_room": round(room, 2)}
+
+
+def wall_text(side: Optional[str], ctx: Dict) -> str:
+    """``call wall $740 ($1.82 ahead)`` for the open alert, or "" without a wall."""
+    wall, room = ctx.get("gamma_wall"), ctx.get("gamma_wall_room")
+    if wall is None or room is None:
+        return ""
+    where = f"${room:.2f} ahead" if room > 0 else f"${-room:.2f} through"
+    return f"{side} wall ${wall:g} ({where})"
+
+
 def implied_spot(calls: List[Dict], puts: List[Dict]) -> Optional[float]:
     """Median K + C − P (mids) over strikes where the call |Δ| is in
     (0.1, 0.9). The quote feed's last price can be the prior close in the
