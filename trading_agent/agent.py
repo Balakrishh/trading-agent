@@ -2430,6 +2430,11 @@ class TradingAgent:
         ctx = {"playbook": sdm.PLAYBOOK, "slot": slot, "prior_vix": vix,
                "open_ref": st.open_ref, "spot": round(spot, 2), "side": side,
                "confirm_min": confirm_min, "price_confirm_ago": past, "confirmed": recent_ok}
+        try:
+            from trading_agent import gamma_exposure
+            ctx.update(sdm.gamma_wall(gamma_exposure.latest_rows(), tk, side, spot, now.date()))
+        except Exception as exc:  # noqa: BLE001, skill-34-exempt — record-only field; the slot trades without it
+            logger.warning("[%s] same-day: gamma wall unavailable: %s", tk, exc)
         if reason:
             logger.info("[%s] same-day %s slot skipped: %s", tk, slot, reason)
             self.journal_kb.log_signal(ticker=tk, action="skipped_same_day", price=spot,
@@ -2463,15 +2468,16 @@ class TradingAgent:
             # Not counted toward the hourly entry limit: the same-day
             # playbook has its own slots (2026-11-28).
             tickers_with_positions.add(tk)
-            self._same_day_alert(plan, slot)
+            self._same_day_alert(plan, slot, sdm.wall_text(side, ctx))
         return {"ticker": tk, "strategy": plan.strategy_name, "plan_valid": plan.valid,
                 "risk_approved": verdict.approved, "max_loss": plan.max_loss,
                 "expiration": plan.expiration, "execution": exec_result, "playbook": sdm.PLAYBOOK}
 
-    def _same_day_alert(self, plan, slot: str) -> None:
+    def _same_day_alert(self, plan, slot: str, wall: str = "") -> None:
         """Telegram "position opened" for a same-day entry. The slot goes in
         the expiration text: the alert dedups on ticker + expiration per
-        day, and up to four same-day SPY entries share one expiry."""
+        day, and up to four same-day SPY entries share one expiry. ``wall``
+        (``sdm.wall_text``) is appended to the exit line."""
         from trading_agent import same_day_momentum as sdm
         try:
             pre = self.preset
@@ -2484,7 +2490,8 @@ class TradingAgent:
                 short_strikes=leg_strikes(plan.legs, "sell"),
                 long_strikes=leg_strikes(plan.legs, "buy"),
                 exits=(f"target +{pre.same_day_target_pct:.0%} / stop −{pre.same_day_stop_pct:.0%}"
-                       f" · closes by {cut.strftime('%H:%M') if cut else pre.same_day_close_et} ET"),
+                       f" · closes by {cut.strftime('%H:%M') if cut else pre.same_day_close_et} ET"
+                       + (f" · {wall}" if wall else "")),
                 thesis=plan.reasoning)
         except Exception as exc:  # noqa: skill-34-exempt — alert is best-effort; the order and journal row exist
             logger.warning("[%s] same-day open alert not sent: %s", plan.ticker, exc)

@@ -173,8 +173,10 @@ class _Journal:
 
 
 def _agent(tmp_path, monkeypatch, *, now=datetime(2026, 11, 24, 10, 5), vix=27.0, spot=722.0,
-           ref=718.0, preset=PRE, status="submitted"):
+           ref=718.0, preset=PRE, status="submitted", gamma=None):
     monkeypatch.setattr(sdm, "STATE_PATH", tmp_path / "same_day.json")
+    from trading_agent import gamma_exposure
+    monkeypatch.setattr(gamma_exposure, "latest_rows", lambda path=None: gamma or {})
     monkeypatch.setattr(sdm, "prior_vix_close", lambda today, history=None: vix)
     if ref is not None:
         sdm.save_state(sdm.SameDayState(day=now.date().isoformat(), open_ref=ref))
@@ -226,6 +228,42 @@ def test_stage_buys_in_the_direction_of_the_move(tmp_path, monkeypatch):
     assert a["exits"] == "target +50% / stop −50% · closes by 15:25 ET"
     # Same slot, next cycle: no second attempt.
     assert _run(me)[0] is None
+
+
+def test_stage_records_gamma_wall(tmp_path, monkeypatch):
+    rows = {"SPY": {"date": "2026-11-23", "call_wall": 725.0, "put_wall": 710.0}}
+    me = _agent(tmp_path, monkeypatch, gamma=rows)
+    _run(me)
+    sig = me.journal_kb.rows[-1]["raw_signal"]
+    assert (sig["gamma_date"], sig["gamma_wall"], sig["gamma_wall_room"]) == ("2026-11-23", 725.0, 3.0)
+    assert me.alerts[0]["exits"].endswith(" · call wall $725 ($3.00 ahead)")
+
+
+def test_stage_without_gamma_still_trades(tmp_path, monkeypatch):
+    me = _agent(tmp_path, monkeypatch)
+    res, _ = _run(me)
+    sig = me.journal_kb.rows[-1]["raw_signal"]
+    assert res["execution"]["status"] == "submitted" and sig["gamma_wall"] is None
+    assert "wall" not in me.alerts[0]["exits"]
+
+
+@pytest.mark.parametrize("side, spot, date_, want", [
+    ("call", 738.18, "2026-11-30", ("2026-11-30", 740.0, 1.82)),
+    ("put", 728.0, "2026-11-30", ("2026-11-30", 730.0, -2.0)),     # through the put wall
+    ("call", 738.18, "2026-12-02", (None, None, None)),           # a row from the future
+    (None, 738.18, "2026-11-30", (None, None, None)),
+])
+def test_gamma_wall(side, spot, date_, want):
+    rows = {"SPY": {"date": date_, "call_wall": 740.0, "put_wall": 730.0}}
+    got = sdm.gamma_wall(rows, "SPY", side, spot, date(2026, 12, 1))
+    assert (got["gamma_date"], got["gamma_wall"], got["gamma_wall_room"]) == want
+    assert sdm.gamma_wall({}, "SPY", "call", spot, date(2026, 12, 1))["gamma_wall"] is None
+
+
+def test_wall_text():
+    assert sdm.wall_text("call", {"gamma_wall": 740.0, "gamma_wall_room": 1.82}) == "call wall $740 ($1.82 ahead)"
+    assert sdm.wall_text("put", {"gamma_wall": 730.0, "gamma_wall_room": -2.0}) == "put wall $730 ($2.00 through)"
+    assert sdm.wall_text("call", {"gamma_wall": None, "gamma_wall_room": None}) == ""
 
 
 def test_stage_put_side(tmp_path, monkeypatch):
