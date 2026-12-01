@@ -365,3 +365,19 @@ The 10:00 slot's 30-minute confirmation can only look back to the 09:35 referenc
 Prompted by the 12-01 11:00 call debit (738 / 743) with the call wall at 740. **Ordinary levels, 10 years** (SPY 30-minute bars, 5,039 confirmed momentum slots at 11:00 / 12:30 / 14:00): room from the entry to the next level in the trade's direction (prior-day high / low / close, opening-range high / low, session high / low so far) against whether SPY moved 0.3 % with the trade before 0.3 % against it — < 0.1 % room 52 %, 0.1–0.25 % 53 %, 0.25–0.5 % 46 %, 0.5–1 % 49 %, > 1 % 55 %, beyond every level 58 % (n = 367); flat in each slot and both halves. No filter: trades that had already broken out did slightly better, the opposite of "open inside support / resistance".
 
 **Gamma walls, real quotes** (`scripts/research/same_day_wall_study.py`; walls from 2026-10-28): 20 confirmed trades — through the wall 12 (83 % win, +$59 avg), wall > $3 ahead 7 (86 %, +$57), wall within $3 ahead 1 (−$91). Too few. Shipped record-only: `gamma_wall`, `gamma_wall_room` on every same-day slot row and in the open alert (skill 72). Review at ~30 trades: skip when the wall is < ~$2 ahead, or sell the strike at the wall.
+
+## 17. Buying options outright: straddles, long puts / calls, tail hedges (2026-12-01)
+
+`scripts/research/long_vol_chain_study.py` — real chains (SPY / IWM 2008–2025, QQQ 2011–2025), natural fills, an entry every 5 sessions, ~35 DTE; avg P&L per $ of premium / win rate.
+
+| | SPY | QQQ | IWM |
+|---|---|---|---|
+| ATM straddle, hold 20 sessions | −0.06 / 34 % | −0.05 / 39 % | −0.08 / 33 % |
+| straddle, +50 % target else 20 sessions | −0.05 / 39 % | −0.01 / 45 % | −0.08 / 37 % |
+| straddle bought after prior VIX ≥ 30 (hold 20) | −0.16 | −0.17 | −0.12 |
+| 30Δ put, hold 20 | −0.31 / 18 % | −0.39 / 15 % | −0.26 / 19 % |
+| 30Δ call, hold 20 (control) | +0.16 / 38 % | +0.30 / 40 % | +0.05 / 33 % |
+
+Straddles lose in every VIX bucket, in "cheap vol" (ATM IV < 20-day realized) and in every period; 2020–2025 ≈ break-even at best. Buying after a spike is the worst — the spike is already in the price. Long puts lose heavily; long calls gain only the market's drift (negative 2008–2012), a leveraged directional bet the LEAPS sleeve already covers.
+
+Rolling tail hedge (10Δ ~60 DTE put, bought every 21 sessions, sold 21 later): SPY paid in 2008 (+12.6 % of one contract's notional) and 2020 (+9.1 %), cost 1–5 % in every other year; 18 years −$8.2k per contract on $36.6k of premium. IWM similar; QQQ missed 2020 (data gaps). At the agent's size one SPY contract (~$70k notional) costs ~$2.5–3.5k a year, ~10 % of equity, against a book whose spreads are already defined-risk. No long-volatility playbook; the market-state hedge suggestion (an idea for `/propose`, never an order) stays the hedge path.
