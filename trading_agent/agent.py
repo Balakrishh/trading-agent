@@ -1115,7 +1115,7 @@ class TradingAgent:
                     account_type, market_open,
                 )
                 new_trade_results.append(result)
-                if ((result or {}).get("execution") or {}).get("status") in ("submitted", "dry_run"):
+                if self._entered(result):
                     risk_used += self._submitted_risk(result)
                     from trading_agent.position_caps import add_exposure
                     add_exposure(self._direction_exposure, ticker,
@@ -2529,8 +2529,7 @@ class TradingAgent:
             return "existing position or pending order"
         cap = int(getattr(pre, "same_day_max_open", 1) or 1)
         n_open = _same_day_open(monitor_results) + sum(
-            1 for r in getattr(self, "_same_day_results", None) or []
-            if (r.get("execution") or {}).get("status") in ("submitted", "dry_run"))
+            1 for r in getattr(self, "_same_day_results", None) or [] if self._entered(r))
         if n_open >= cap:
             return f"same-day cap: {n_open} open (max {cap})"
         used, budget = self._total_risk_state(monitor_results, balance)
@@ -3252,7 +3251,10 @@ class TradingAgent:
         from trading_agent.position_caps import open_defined_risk
         pct = float(getattr(self.preset, "max_total_risk_pct", 1.0))
         used, budget = open_defined_risk(monitor_results), pct * account_balance
-        used += sum(self._submitted_risk(r) for r in getattr(self, "_same_day_results", []))
+        # Only this cycle's same-day orders that went out: a rejected attempt
+        # (e.g. the live debit over the cap) adds no risk (2026-12-03).
+        used += sum(self._submitted_risk(r) for r in getattr(self, "_same_day_results", None) or []
+                    if self._entered(r))
         logger.info("Open defined risk $%.2f of $%.2f budget (%.0f%% of equity)",
                     used, budget, 100 * pct)
         return used, budget
@@ -3273,6 +3275,11 @@ class TradingAgent:
             raw_signal={"reason": "total_risk_cap", "risk_used": round(risk_used, 2),
                         "risk_budget": round(risk_budget, 2)})
         return {"ticker": ticker, "status": "skipped", "reason": "Total risk cap"}
+
+    @staticmethod
+    def _entered(result: Optional[Dict]) -> bool:
+        """True when a stage result sent an order (live or dry run)."""
+        return ((result or {}).get("execution") or {}).get("status") in ("submitted", "dry_run")
 
     @staticmethod
     def _submitted_risk(result: Dict) -> float:
