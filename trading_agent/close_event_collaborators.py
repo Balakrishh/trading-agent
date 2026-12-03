@@ -386,15 +386,20 @@ class CloseAlertNotifier:
 
     def notify_position_closed(self, *, spread, ctx: Dict) -> None:
         """Fires the position_closed Telegram alert on a fully filled
-        close. Dedup'd by ``ticker:expiration:exit_signal:UTC date`` so
-        a legitimate same-day re-trade (different expiration) still
-        alerts, but the same stuck position can't spam."""
+        close. Dedup'd by ``ticker:expiration:short strikes:opened_at:
+        exit_signal:UTC date`` so the same stuck position can't spam,
+        while a second position on the same ticker and expiry still
+        alerts — 2026-12-02: the 12:30 same-day SPY close (+$33) was
+        swallowed by the 11:00 one's key (both 0DTE, both profit_target)."""
         if not self._telegram.is_active:
             return
         exit_sig_val = ctx.get("exit_signal", spread.exit_signal.value)
         exp_val = ctx.get("expiration", spread.expiration or "")
+        strikes = "/".join(f"{float(k):g}" for k in
+                           (ctx.get("short_strikes") or getattr(spread, "short_strikes", None) or []))
+        opened = str(getattr(spread, "opened_at", "") or "")
         dedup_alert_type = (
-            f"position_closed:{exp_val}:{exit_sig_val}"
+            f"position_closed:{exp_val}:{strikes}:{opened}:{exit_sig_val}"
         )
         self._send_alert(
             ticker=spread.underlying,

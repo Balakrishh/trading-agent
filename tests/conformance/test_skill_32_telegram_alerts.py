@@ -602,7 +602,7 @@ def test_skill_32_lifecycle_alerts_deduped_per_event() -> None:
     pi-deploy 2026-05-20 saw 3 identical DIA close alerts every 5 min.
 
     Dedup keys:
-      position_closed: alert_type = "position_closed:<expiration>:<exit_signal>"
+      position_closed: alert_type = "position_closed:<expiration>:<short strikes>:<opened_at>:<exit_signal>"
       position_opened: alert_type = "position_opened:<expiration>"
 
     These keys let legitimate same-day re-trades (different expirations)
