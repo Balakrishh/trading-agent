@@ -52,6 +52,14 @@ class SameDayState:
     spots: List[List] = field(default_factory=list)
 
 
+def state_path(ticker: str) -> Path:
+    """SPY keeps the original sentinel; each other ticker gets its own
+    (``same_day_state_QQQ.json``) — skill 72 §4 "More tickers"."""
+    if ticker == "SPY":
+        return STATE_PATH
+    return STATE_PATH.with_name(f"{STATE_PATH.stem}_{ticker}{STATE_PATH.suffix}")
+
+
 def load_state(today: date, path: Optional[Path] = None) -> SameDayState:
     """Today's state; a missing, unreadable or stale file starts fresh."""
     p = path or STATE_PATH

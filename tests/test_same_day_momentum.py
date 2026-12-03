@@ -391,3 +391,95 @@ def test_stage_alerts_without_the_entry_counter(tmp_path, monkeypatch):
     bare = SimpleNamespace(_entry_scope_key=lambda tk: "__all__")
     TradingAgent._count_entry(bare, "SPY")
     assert bare._entries_by_scope == {"__all__": 1}
+
+
+# ── 5. more tickers (2026-12-02, skill 72 §4 "More tickers") ──────────────
+
+MULTI = replace(PRE, same_day_tickers=("SPY", "QQQ", "IWM"), same_day_max_open=2,
+                same_day_width_pct=0.0068)
+
+
+def test_ticker_list_width_and_tag():
+    assert PRE.same_day_ticker_list() == ("SPY",)
+    assert MULTI.same_day_ticker_list() == ("SPY", "QQQ", "IWM")
+    assert PRE.same_day_width_for(275.0) == 5.0
+    assert MULTI.same_day_width_for(275.0) == pytest.approx(1.87)
+    assert MULTI.same_day_width_for(0.0) == 5.0
+    tag = MULTI.to_summary_line()
+    assert "SameDay SPY,QQQ,IWM" in tag and "≤2 open" in tag and "0.68% wide" in tag
+    assert "open" not in PRE._same_day_tag().split("SameDay SPY")[1].split("@")[0]
+
+
+def test_multi_ticker_validation():
+    ok = _coerce_overrides({"same_day_tickers": ["spy", " qqq"], "same_day_max_open": 2,
+                            "same_day_width_pct": 0.0068})
+    assert ok == {"same_day_tickers": ("SPY", "QQQ"), "same_day_max_open": 2,
+                  "same_day_width_pct": 0.0068}
+    assert _coerce_overrides({"same_day_tickers": "SPY", "same_day_max_open": 0,
+                              "same_day_width_pct": 0.2}) == {}
+    assert _coerce_overrides({"same_day_tickers": ["SPY", ""], "same_day_max_open": True}) == {}
+
+
+def test_state_path_per_ticker(tmp_path, monkeypatch):
+    monkeypatch.setattr(sdm, "STATE_PATH", tmp_path / "same_day_state.json")
+    assert sdm.state_path("SPY") == tmp_path / "same_day_state.json"
+    assert sdm.state_path("QQQ") == tmp_path / "same_day_state_QQQ.json"
+
+
+def test_same_day_open_counts_only_same_day_positions():
+    from trading_agent.agent import _same_day_open
+    mr = {"positions": [{"underlying": "QQQ", "playbook": sdm.PLAYBOOK},
+                        {"underlying": "SPY", "playbook": "quality_lows"},
+                        {"underlying": "XLF", "playbook": ""}], "closed": []}
+    assert _same_day_open(mr) == 1
+    assert _same_day_open({**mr, "closed": [{"underlying": "QQQ"}]}) == 0
+    assert _same_day_open({}) == 0
+
+
+def test_stage_on_another_ticker_keeps_its_own_state_and_width(tmp_path, monkeypatch):
+    me = _agent(tmp_path, monkeypatch, preset=MULTI)
+    sdm.save_state(sdm.SameDayState(day="2026-11-24", open_ref=718.0), sdm.state_path("QQQ"))
+    res = TradingAgent._stage_same_day(me, 28533.0, 28533.0, "paper", True, {}, set(), ticker="QQQ")
+    assert res["ticker"] == "QQQ" and res["execution"]["status"] == "submitted"
+    assert me.sent[0].plan.spread_width == 5.0               # 722 × 0.68 % ≈ 4.91 → nearest strike
+    assert sdm.load_state(date(2026, 11, 24), sdm.state_path("QQQ")).slots_used == ["10:00"]
+    assert sdm.load_state(date(2026, 11, 24)).slots_used == []          # SPY untouched
+
+
+@pytest.mark.parametrize("held, this_cycle", [
+    ({"positions": [{"underlying": "QQQ", "playbook": sdm.PLAYBOOK}], "closed": []}, []),
+    ({}, [{"ticker": "IWM", "execution": {"status": "submitted"}}]),
+])
+def test_cap_counts_held_and_this_cycle(tmp_path, monkeypatch, held, this_cycle):
+    me = _agent(tmp_path, monkeypatch, preset=replace(MULTI, same_day_max_open=1))
+    me._same_day_results = this_cycle
+    res = TradingAgent._stage_same_day(me, 28533.0, 28533.0, "paper", True, held, set())
+    assert res["status"] == "skipped" and "same-day cap: 1 open (max 1)" in res["reason"]
+    assert not me.sent
+
+
+def test_cap_ignores_rejected_attempts(tmp_path, monkeypatch):
+    me = _agent(tmp_path, monkeypatch, preset=replace(MULTI, same_day_max_open=1))
+    me._same_day_results = [{"ticker": "IWM", "execution": {"status": "rejected"}}]
+    res, _ = _run(me)
+    assert res["execution"]["status"] == "submitted"
+
+
+def test_stage2_runs_every_ticker_and_survives_one_failure():
+    calls, recorded, pcts = [], [], []
+
+    def stage(*a, ticker=None):
+        calls.append(ticker)
+        if ticker == "QQQ":
+            raise RuntimeError("chain down")
+        return {"ticker": ticker, "status": "skipped"}
+
+    me = SimpleNamespace(
+        preset=MULTI, _stage_same_day=stage, _cycle_risk_pct=0.02,
+        _trading_halt_result=lambda bal, mr: None,
+        _market_state_skip=lambda tks, bal, mr: None,
+        _set_trade_risk_pct=pcts.append,
+        _exception_monitor=SimpleNamespace(record=lambda **kw: recorded.append(kw)))
+    assert TradingAgent._stage2_gates(me, [], 1000.0, 1000.0, "paper", True, {}, set()) is None
+    assert calls == ["SPY", "QQQ", "IWM"] and len(recorded) == 1 and "QQQ" in recorded[0]["message"]
+    assert [r["ticker"] for r in me._same_day_results] == ["SPY", "IWM"] and pcts == [0.02] * 3

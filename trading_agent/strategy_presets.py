@@ -596,6 +596,15 @@ class PresetConfig:
     # 09:35. Logged 0DTE quotes, 52 trades: +0.22 per $ when they agree,
     # −0.11 when not. 0 = off (the check is still journalled).
     same_day_confirm_min:              int   = 30
+    # More tickers (2026-12-02, skill 72 §4 "More tickers"): () = (same_day_ticker,).
+    # Each ticker has its own 09:35 reference and slots; at most
+    # ``max_open`` same-day positions at once across all of them (SPY /
+    # QQQ / IWM move together, so one bad day should not hit all three).
+    # ``width_pct`` > 0 sizes the vertical to that share of spot (SPY
+    # $5 ≈ 0.68 %; IWM at $275 → $2); 0 = ``same_day_width`` dollars.
+    same_day_tickers:                  Tuple[str, ...] = ()
+    same_day_max_open:                 int   = 1
+    same_day_width_pct:                float = 0.0
 
     # ------------------------------------------------------------------
     # LEAPS sleeve (skill 67 §6, 2026-11-28): the quality-at-lows scan
@@ -672,12 +681,26 @@ class PresetConfig:
                 f"{self.leaps_sleeve_spread_pct:.0%} ≤{self.leaps_sleeve_max_positions} "
                 f"total {self.leaps_sleeve_max_total_pct:.0%}")
 
+    def same_day_ticker_list(self) -> Tuple[str, ...]:
+        """Tickers the same-day playbook trades (skill 72 §4 "More tickers")."""
+        return tuple(self.same_day_tickers) or (self.same_day_ticker,)
+
+    def same_day_width_for(self, spot: float) -> float:
+        """Vertical width in dollars for a ticker trading at ``spot``."""
+        if self.same_day_width_pct > 0 and spot > 0:
+            return spot * self.same_day_width_pct
+        return self.same_day_width
+
     def _same_day_tag(self) -> str:
         if self.same_day_mode != "live":
             return ""
         vix = f"VIX≥{self.same_day_min_vix:g}" if self.same_day_min_vix > 0 else "any VIX"
-        return (f" • SameDay {self.same_day_ticker} {vix} "
-                f"@{','.join(self.same_day_entry_times_et)} ${self.same_day_width:g} "
+        tks = self.same_day_ticker_list()
+        width = (f"{self.same_day_width_pct:.2%} wide" if self.same_day_width_pct > 0
+                 else f"${self.same_day_width:g}")
+        return (f" • SameDay {','.join(tks)} {vix} "
+                + (f"≤{self.same_day_max_open} open " if len(tks) > 1 else "")
+                + f"@{','.join(self.same_day_entry_times_et)} {width} "
                 f"TP{self.same_day_target_pct:.0%}/SL{self.same_day_stop_pct:.0%} "
                 f"close {self.same_day_close_et} ≤{self.same_day_max_contracts}c "
                 f"{self.same_day_max_risk_pct:.1%} slip ${self.same_day_debit_slippage:.2f}"
@@ -955,7 +978,7 @@ DEFAULT_PROFILE: ProfileName = "balanced"
 
 _TUPLE_FIELDS = {"dte_grid", "delta_grid", "width_grid_pct", "put_debit_excluded_tickers",
                  "debit_excluded_tickers", "intraday_chain_log_tickers", "vol_band_put_tickers",
-                 "same_day_entry_times_et",
+                 "same_day_entry_times_et", "same_day_tickers",
                  "macro_event_kinds",
                  "iron_butterfly_dte_grid", "iron_butterfly_wing_width_pct",
                  "cc_dte_band", "csp_dte_band", "csp_strike_band"}
@@ -1028,6 +1051,19 @@ def _coerce_overrides(overrides: Dict) -> Dict:
     vix = out.get("same_day_min_vix")
     if vix is not None and not (isinstance(vix, (int, float)) and 0 <= float(vix) <= 100):
         logger.warning("Invalid same_day_min_vix %r — using the default", out.pop("same_day_min_vix"))
+    tks = out.get("same_day_tickers")
+    if tks is not None and not (isinstance(tks, (list, tuple))
+                                and all(isinstance(t, str) and t.strip() for t in tks)):
+        logger.warning("Invalid same_day_tickers %r — using the default", out.pop("same_day_tickers"))
+    elif tks is not None:
+        out["same_day_tickers"] = [t.strip().upper() for t in tks]
+    mo = out.get("same_day_max_open")
+    if mo is not None and not (isinstance(mo, int) and not isinstance(mo, bool) and 1 <= mo <= 5):
+        logger.warning("Invalid same_day_max_open %r — using the default", out.pop("same_day_max_open"))
+    wp = out.get("same_day_width_pct")
+    if wp is not None and not (isinstance(wp, (int, float)) and not isinstance(wp, bool)
+                               and 0 <= float(wp) <= 0.05):
+        logger.warning("Invalid same_day_width_pct %r — using the default", out.pop("same_day_width_pct"))
     from trading_agent.same_day_momentum import valid_hhmm
     times = out.get("same_day_entry_times_et")
     if times is not None and not all(valid_hhmm(t) for t in times):

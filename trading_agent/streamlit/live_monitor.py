@@ -3052,7 +3052,14 @@ def _custom_inputs(seed: PresetConfig) -> Dict:
                      "the move since 09:35 at each entry time; outside the market-state gate "
                      "and the HighIV block (nothing held overnight). research_credit_vol.md §11.")
             same_day_ticker = st.text_input(
-                "Ticker", str(getattr(seed, "same_day_ticker", "SPY")), key="cust_same_day_ticker")
+                "Tickers (comma)", ",".join(getattr(seed, "same_day_tickers", ())
+                                            or (str(getattr(seed, "same_day_ticker", "SPY")),)),
+                key="cust_same_day_ticker",
+                help="Each ticker has its own 09:35 reference and slots (skill 72 §4, More tickers).")
+            same_day_max_open = st.number_input(
+                "Max open at once", 1, 5, int(getattr(seed, "same_day_max_open", 1)), 1,
+                key="cust_same_day_max_open",
+                help="Across all same-day tickers — SPY / QQQ / IWM usually move together.")
         with sd2:
             same_day_vix = st.slider(
                 "Min prior VIX close (0 = every day)", 0.0, 40.0,
@@ -3066,6 +3073,11 @@ def _custom_inputs(seed: PresetConfig) -> Dict:
             same_day_width = st.number_input(
                 "Width $", 1.0, 10.0, float(getattr(seed, "same_day_width", 5.0)), 1.0,
                 key="cust_same_day_width")
+            same_day_width_pct = st.number_input(
+                "Width % of spot (0 = use Width $)", 0.0, 0.05,
+                float(getattr(seed, "same_day_width_pct", 0.0)), 0.0001, format="%.4f",
+                key="cust_same_day_width_pct",
+                help="0.0068 ≈ SPY $5; IWM at $275 → $2.")
             same_day_tp_sl = st.slider(
                 "Target / stop (share of debit)", 0.1, 1.0,
                 (float(getattr(seed, "same_day_stop_pct", 0.5)),
@@ -3408,7 +3420,10 @@ def _custom_inputs(seed: PresetConfig) -> Dict:
         "vol_band_put_in_caution":      bool(vol_band_caution),
         "vol_band_put_profit_target_pct": float(vol_band_tp) or None,
         "same_day_mode":                "live" if same_day_on else "off",
-        "same_day_ticker":              same_day_ticker.strip().upper() or "SPY",
+        "same_day_ticker":              (same_day_ticker.split(",")[0].strip().upper() or "SPY"),
+        "same_day_tickers":             [t.strip().upper() for t in same_day_ticker.split(",") if t.strip()],
+        "same_day_max_open":            int(same_day_max_open),
+        "same_day_width_pct":           float(same_day_width_pct),
         "same_day_min_vix":             float(same_day_vix),
         "same_day_entry_times_et":      [t.strip() for t in same_day_times.split(",") if t.strip()],
         "same_day_width":               float(same_day_width),

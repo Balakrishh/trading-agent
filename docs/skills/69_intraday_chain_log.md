@@ -120,6 +120,7 @@ Preset fields (`trading_agent/strategy_presets.py`, Strategy-Profile panel "Intr
 - **Schwab token** — uses the agent's own provider, so it adds no second token holder.
 - **Invalid mode in the preset file** (e.g. `"live"`) — warned and reset to the default `"off"`.
 - **Tickers (2026-11-24)** — live preset logs SPY, QQQ and IWM (was SPY only) so real 0DTE quotes for the same-day study (skill 72) accumulate three times faster; ~0.7 MB per ticker-day.
+- **Single stocks (2026-12-02)** — live preset adds NVDA and TSLA, to test same-day momentum on stocks later. Their short-dated expiries are mostly weekly (Friday), so on most days neither of the next two sessions lists an expiry: the four requests come back empty and nothing is written; Thursday (1DTE) and Friday (0DTE) snapshots accumulate. Costs 8 extra chain requests per cycle through the data server. No trading reads them.
 
 ## 5. Cross-References
 
@@ -129,4 +130,4 @@ Preset fields (`trading_agent/strategy_presets.py`, Strategy-Profile panel "Intr
 
 ---
 
-*Last verified against repo HEAD on 2026-11-24.*
+*Last verified against repo HEAD on 2026-12-02.*
