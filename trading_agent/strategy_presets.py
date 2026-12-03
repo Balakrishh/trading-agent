@@ -591,6 +591,14 @@ class PresetConfig:
     # live recheck rejected 2 of 6 slots on a 1–2 cent move (11-25 11:00,
     # 11-27 10:00). 0 = the exact planned natural.
     same_day_debit_slippage:           float = 0.03
+    # 2026-12-03: the cap is natural + max(slippage $, slippage_pct × natural)
+    # — the fixed 3¢ cancelled both SPY slots on 12-03 ($1.29 → $1.35,
+    # $0.76 → $0.81), both later hit the target. ``min_debit_pct``: skip a
+    # debit below this share of the width (long strike already out of the
+    # money): logged chains 11-09..12-03, < 15 % of width won 2 of 7 vs
+    # 85 % at 25–35 %. 0 = off for both.
+    same_day_debit_slippage_pct:       float = 0.0
+    same_day_min_debit_pct:            float = 0.0
     # Move confirmation (2026-11-28, research_credit_vol.md §12): enter
     # only when the last N minutes moved the same way as the move since
     # 09:35. Logged 0DTE quotes, 52 trades: +0.22 per $ when they agree,
@@ -704,6 +712,8 @@ class PresetConfig:
                 f"TP{self.same_day_target_pct:.0%}/SL{self.same_day_stop_pct:.0%} "
                 f"close {self.same_day_close_et} ≤{self.same_day_max_contracts}c "
                 f"{self.same_day_max_risk_pct:.1%} slip ${self.same_day_debit_slippage:.2f}"
+                + (f"/{self.same_day_debit_slippage_pct:.0%}" if self.same_day_debit_slippage_pct else "")
+                + (f" min debit {self.same_day_min_debit_pct:.0%}W" if self.same_day_min_debit_pct else "")
                 + (f" confirm {self.same_day_confirm_min}m" if self.same_day_confirm_min else ""))
 
     def _vol_band_tag(self) -> str:
@@ -1034,6 +1044,11 @@ def _coerce_overrides(overrides: Dict) -> Dict:
     if slip is not None and not (isinstance(slip, (int, float)) and 0 <= float(slip) <= 0.25):
         logger.warning("Invalid same_day_debit_slippage %r — using the default",
                        out.pop("same_day_debit_slippage"))
+    for k in ("same_day_debit_slippage_pct", "same_day_min_debit_pct"):
+        v = out.get(k)
+        if v is not None and not (isinstance(v, (int, float)) and not isinstance(v, bool)
+                                  and 0 <= float(v) <= 0.5):
+            logger.warning("Invalid %s %r — using the default", k, out.pop(k))
     if out.get("leaps_sleeve_mode") not in (None, "off", "live"):
         logger.warning("Invalid leaps_sleeve_mode %r — using the default", out.pop("leaps_sleeve_mode"))
     for k in ("leaps_sleeve_leaps_pct", "leaps_sleeve_spread_pct", "leaps_sleeve_max_total_pct"):

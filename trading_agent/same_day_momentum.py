@@ -210,12 +210,16 @@ def _leg_ok(c: Dict, max_cents: float, max_pct: float) -> bool:
 def build_plan(*, ticker: str, expiration: str, side: str, spot: float,
                contracts: List[Dict], width: float, regime: str = "",
                max_leg_cents: float = 0.15, max_leg_pct: float = 0.05,
-               slippage: float = 0.0):
+               slippage: float = 0.0, slippage_pct: float = 0.0,
+               min_debit_pct: float = 0.0):
     """0DTE debit vertical: buy the strike nearest ``spot``, sell the strike
     nearest ``width`` dollars further out. ``max_debit`` is the natural
-    price at planning plus ``slippage`` (the executor's live recheck keeps
-    the fill inside it; ``max_loss`` stays at the natural). Returns a SpreadPlan, ``valid=False`` with a reason when the
-    chain cannot supply it."""
+    price at planning plus the larger of ``slippage`` dollars and
+    ``slippage_pct`` of the natural (the executor's live recheck keeps
+    the fill inside it; ``max_loss`` stays at the natural). A natural below
+    ``min_debit_pct`` of the width is rejected (long strike already out of
+    the money; skill 72 §4). Returns a SpreadPlan, ``valid=False`` with a
+    reason when the chain cannot supply it."""
     from trading_agent.debit_policy import KIND_TO_STRATEGY
     from trading_agent.strategy import SpreadLeg, SpreadPlan
     name = KIND_TO_STRATEGY["call_debit" if side == "call" else "put_debit"]
@@ -244,6 +248,9 @@ def build_plan(*, ticker: str, expiration: str, side: str, spot: float,
                 - (float(short_c["bid"]) + float(short_c["ask"])) / 2, 2)
     if natural <= 0 or mid <= 0 or natural >= w:
         return empty(f"same-day: unusable debit (natural {natural:.2f}, width {w:g})")
+    if min_debit_pct > 0 and natural < min_debit_pct * w:
+        return empty(f"same-day: debit ${natural:.2f} is {natural / w:.0%} of the ${w:g} width "
+                     f"(min {min_debit_pct:.0%})")
 
     def leg(c, action):
         bid, ask = float(c["bid"]), float(c["ask"])
@@ -260,7 +267,8 @@ def build_plan(*, ticker: str, expiration: str, side: str, spot: float,
         legs=[leg(long_c, "buy"), leg(short_c, "sell")],
         spread_width=w, net_credit=-natural, max_loss=round(natural * 100, 2),
         credit_to_width_ratio=round(-natural / w, 4), expiration=expiration,
-        reasoning=reasoning, max_debit=round(natural + max(0.0, float(slippage)), 2),
+        reasoning=reasoning, max_debit=round(natural + max(0.0, float(slippage),
+                                                       natural * float(slippage_pct)), 2),
         playbook=PLAYBOOK)
 
 
