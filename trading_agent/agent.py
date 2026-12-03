@@ -2460,7 +2460,9 @@ class TradingAgent:
                               width=float(pre.same_day_width_for(spot)), regime="same_day",
                               max_leg_cents=float(pre.max_leg_spread_cents),
                               max_leg_pct=float(pre.max_leg_spread_pct_mid),
-                              slippage=float(pre.same_day_debit_slippage))
+                              slippage=float(pre.same_day_debit_slippage),
+                              slippage_pct=float(pre.same_day_debit_slippage_pct),
+                              min_debit_pct=float(pre.same_day_min_debit_pct))
         self._set_trade_risk_pct(sdm.trade_risk_pct(plan, balance, pre.same_day_max_risk_pct,
                                                     pre.same_day_max_contracts))
         verdict = self.risk_manager.evaluate(

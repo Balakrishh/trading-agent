@@ -483,3 +483,74 @@ def test_stage2_runs_every_ticker_and_survives_one_failure():
     assert TradingAgent._stage2_gates(me, [], 1000.0, 1000.0, "paper", True, {}, set()) is None
     assert calls == ["SPY", "QQQ", "IWM"] and len(recorded) == 1 and "QQQ" in recorded[0]["message"]
     assert [r["ticker"] for r in me._same_day_results] == ["SPY", "IWM"] and pcts == [0.02] * 3
+
+
+# ── 6. Entry cap as a share of the debit; minimum debit (2026-12-03) ───────
+
+def _pair(long_bid, long_ask, short_bid, short_ask, k=738.0, w=5.0):
+    return [{"symbol": f"SPY261203C{k:g}", "strike": k, "bid": long_bid, "ask": long_ask, "delta": 0.5},
+            {"symbol": f"SPY261203C{k + w:g}", "strike": k + w, "bid": short_bid, "ask": short_ask,
+             "delta": 0.2}]
+
+
+def _plan(contracts, **kw):
+    return sdm.build_plan(ticker="SPY", expiration="2026-12-03", side="call", spot=738.0,
+                          contracts=contracts, width=5.0, **kw)
+
+
+@pytest.mark.parametrize("chain, live, cap_old, cap_new", [
+    # 12-03 11:00: planned $1.29, live $1.35 — cancelled at +3¢, fills at +8 %.
+    (_pair(2.00, 2.02, 0.73, 0.75), 1.35, 1.32, 1.39),
+    # 12-03 12:30: planned $0.76, live $0.81.
+    (_pair(1.00, 1.02, 0.26, 0.28), 0.81, 0.79, 0.82),
+])
+def test_debit_cap_takes_the_larger_of_dollars_and_percent(chain, live, cap_old, cap_new):
+    from trading_agent.executor import OrderExecutor
+    ex = SimpleNamespace(max_risk_pct=0.01)
+    old = _plan(chain, slippage=0.03)
+    new = _plan(chain, slippage=0.03, slippage_pct=0.08)
+    assert old.max_debit == pytest.approx(cap_old) and new.max_debit == pytest.approx(cap_new)
+    assert new.max_loss == old.max_loss                      # max loss stays at the natural
+    assert not OrderExecutor._recheck_live_debit(ex, old, -live, 28800.0)[0]
+    assert OrderExecutor._recheck_live_debit(ex, new, -live, 28800.0) == (True, "")
+
+
+def test_debit_cap_keeps_the_dollar_floor_on_cheap_debits():
+    p = _plan(_pair(0.30, 0.32, 0.01, 0.02), slippage=0.03, slippage_pct=0.08)
+    assert p.max_debit == pytest.approx(0.31 + 0.03)
+
+
+@pytest.mark.parametrize("min_pct, valid", [(0.0, True), (0.15, True), (0.152, True), (0.16, False)])
+def test_min_debit_share_of_width(min_pct, valid):
+    p = _plan(_pair(1.00, 1.02, 0.26, 0.28), min_debit_pct=min_pct)   # $0.76 on $5 = 15.2 %
+    assert p.valid is valid
+    if not valid:
+        assert "debit $0.76 is 15% of the $5 width (min 16%)" in p.rejection_reason
+        assert p.playbook == sdm.PLAYBOOK
+
+
+def test_min_debit_rejects_the_12_03_iwm_slot():
+    p = sdm.build_plan(ticker="IWM", expiration="2026-12-03", side="call", spot=276.65,
+                       contracts=_pair(0.40, 0.41, 0.13, 0.14, k=277.0, w=2.0), width=1.88,
+                       min_debit_pct=0.15)
+    assert not p.valid and "14% of the $2 width" in p.rejection_reason
+
+
+def test_stage_passes_the_new_fields_and_a_cheap_slot_is_rejected(tmp_path, monkeypatch):
+    me = _agent(tmp_path, monkeypatch, preset=replace(PRE, same_day_min_debit_pct=0.49,
+                                                      same_day_debit_slippage_pct=0.08))
+    res, held = _run(me)
+    assert res["execution"]["status"] == "rejected" and not me.sent[0].approved
+    assert "of the $5 width (min 49%)" in me.sent[0].plan.rejection_reason
+    assert "SPY" not in held
+    assert sdm.load_state(date(2026, 11, 24)).slots_used == ["10:00"]   # the slot is spent
+
+
+def test_min_debit_and_slippage_pct_tag_and_validation():
+    pre = replace(PRE, same_day_debit_slippage_pct=0.08, same_day_min_debit_pct=0.15)
+    assert "slip $0.03/8% min debit 15%W" in pre.to_summary_line()
+    assert "min debit" not in PRE.to_summary_line() and "slip $0.03 " in PRE.to_summary_line()
+    ok = _coerce_overrides({"same_day_debit_slippage_pct": 0.08, "same_day_min_debit_pct": 0.15})
+    assert ok == {"same_day_debit_slippage_pct": 0.08, "same_day_min_debit_pct": 0.15}
+    assert _coerce_overrides({"same_day_debit_slippage_pct": 0.6, "same_day_min_debit_pct": -0.1}) == {}
+    assert _coerce_overrides({"same_day_min_debit_pct": True}) == {}

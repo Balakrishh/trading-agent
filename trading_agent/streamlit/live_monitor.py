@@ -3095,7 +3095,19 @@ def _custom_inputs(seed: PresetConfig) -> Dict:
                 "Entry slippage $ over planned debit", 0.0, 0.25,
                 float(getattr(seed, "same_day_debit_slippage", 0.03)), 0.01,
                 key="cust_same_day_slip",
-                help="The executor rejects a live debit above planned natural + this.")
+                help="The executor rejects a live debit above planned natural + the larger "
+                     "of this and the % below.")
+            same_day_slip_pct = st.number_input(
+                "Entry slippage % of planned debit", 0.0, 0.5,
+                float(getattr(seed, "same_day_debit_slippage_pct", 0.0)), 0.01,
+                key="cust_same_day_slip_pct",
+                help="0.08 = 8 % of the debit ($1.29 → cap $1.39). 0 = dollars only.")
+            same_day_min_debit = st.number_input(
+                "Min debit (share of width)", 0.0, 0.5,
+                float(getattr(seed, "same_day_min_debit_pct", 0.0)), 0.01,
+                key="cust_same_day_min_debit",
+                help="Skip a slot whose debit is below this share of the width "
+                     "(0.15: $0.28 on $2 is skipped). 0 = off.")
             same_day_confirm = st.number_input(
                 "Confirm minutes (0 = off)", 0, 120,
                 int(getattr(seed, "same_day_confirm_min", 30)), 5,
@@ -3432,6 +3444,8 @@ def _custom_inputs(seed: PresetConfig) -> Dict:
         "same_day_close_et":            same_day_close.strip(),
         "same_day_max_risk_pct":        float(same_day_risk),
         "same_day_debit_slippage":      float(same_day_slip),
+        "same_day_debit_slippage_pct":  float(same_day_slip_pct),
+        "same_day_min_debit_pct":       float(same_day_min_debit),
         "same_day_confirm_min":         int(same_day_confirm),
         "leaps_sleeve_mode":            "live" if leaps_on else "off",
         "leaps_sleeve_leaps_pct":       float(leaps_pct),

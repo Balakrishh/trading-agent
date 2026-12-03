@@ -61,6 +61,7 @@ All open items below, grouped by theme and ordered. Older sections keep the hist
 
 ### H. Later
 - [ ] Quality + momentum stock sleeve (§3).
+- [ ] **I6 Buffett-style checks for the sleeve** (§16) — margin of safety, moat stability, buy-in-panics study, 13F universe, mistakes journal. *Parked 2026-12-03.*
 - [x] *(Done 2026-10-26, skill 67.)* **I1 Fundamentals growth fields** (12.1) — map Schwab's `revChangeTTM`, `revChangeYear`, MRQ vs TTM margins.
 - [x] *(Done 2026-10-26, skill 67.)* **I5 Analyst forecasts and revisions** (12.3a) — `analyst_estimates.py`: Yahoo consensus EPS now vs 7–90 days ago, up / down revisions, revenue / EPS growth estimates, price targets, recommendation trend; no key, cached 20 h.
 - [ ] **I2 EDGAR quarterly fundamentals history** (12.2).
@@ -306,6 +307,24 @@ From the week's learnings (`docs/plans/journal_learnings.md`, −$760 on 6 close
 | Put debits on index ETFs (real quotes) | SPY + QQQ −0.13 per $ old rules; 3 filtered trades all lost | **paper preset** — SPY, QQQ added to `put_debit_excluded_tickers`; review DIA / others when data exists |
 | Stop closes at natural (real quotes: −0.025 per $ vs halfway) | `debit_chain_backtest.py` | **built** — debit stop ladder mid → halfway → natural (skill 17) |
 | Real chains for GLD / TLT / sector ETFs | no free source after philippdubach/options-data went offline | open — paid (iVolatility, historicaloptiondata.com, EODHD) |
+
+## 16. Buffett-style checks for the long-term sleeve (added 2026-12-03, parked)
+
+**Source.** `hft.md/warren-buffett` (operator, 2026-12-02) — a catalog of Buffett resources (analysis prompts, Berkshire letters, meeting videos), no holdings or trade data. Its checklist: circle of competence → business → moat → owner earnings → management → price → what can go wrong → temperament. Applies to the quality-at-lows scan + LEAPS sleeve (skill 67, §12). **Parked — the operator will come back to it.**
+
+**Already covered:** Mr. Market test (`drop_cause` sentiment vs fundamental, plus the LLM read); quality at a low price (net margin ≥ 8 %, ROE ≥ 10 %, growth intact); let winners run (no fixed target).
+
+**Limits:** fundamentals are current snapshots only (no history → screens can't be backtested without look-ahead; see 12.2 EDGAR); no free cash flow / capex field, so owner earnings needs a new source. Only 16.3 has a real backtest now; 16.1, 16.2, 16.5 start as journal fields on the paper preset.
+
+- [ ] **16.1 Price discipline / margin of safety.** P/E cap is 120. Record owner-earnings yield ((net income + D&A − maintenance capex) / market cap) and a low / mid / high intrinsic-value range on every row; P/B and PEG already available. Test whether "price vs value" ranks winners.
+- [ ] **16.2 Moat evidence.** Gross margin and ROE stable over 3–4 years (needs 12.2), LT debt/equity ≤ 1 (non-banks) and current ratio from the existing fields, falling share count (buybacks).
+- [ ] **16.3 Buy quality in panics (study first).** The agent goes flat in capitulation; test LEAPS / shares on SPY / QQQ / IWM after the 2008–2025 capitulation episodes on the real chains.
+- [ ] **16.4 Ten-year test vs a one-year option.** LEAPS force an exit around 1 year / 60 DTE with the thesis intact — roll forward when intact, or use the shares structure.
+- [ ] **16.5 Berkshire 13F names as a watch universe.** SEC EDGAR, free, 45-day lag; tag "Buffett-owned at a 52-week low".
+- [ ] **16.6 Mistakes journal.** Tag each sleeve close: business / price / people / temperament / not acting; fold into the ~10-close review.
+- [ ] **16.7 SPY benchmark** in every sleeve review (same holding period).
+
+**Suggested order when picked up:** 16.3 study + 16.1/16.2 journal fields together, 16.5 as a cheap add-on.
 
 ## 6. Full playbook — trade every market condition (plan agreed 2026-10-01; start Friday)
 
