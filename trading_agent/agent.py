@@ -232,6 +232,14 @@ def _holds_ticker(monitor_results: Dict, ticker: str) -> bool:
                  and c.get("playbook", "same_day_momentum") == "same_day_momentum")
     return held > closed
 
+
+def _same_day_open(monitor_results: Dict) -> int:
+    """Tickers with an open same-day position after this cycle's closes —
+    the ``same_day_max_open`` cap counts these (skill 72 §4 "More tickers")."""
+    tks = {p.get("underlying") for p in (monitor_results or {}).get("positions") or []
+           if p.get("playbook") == "same_day_momentum"}
+    return sum(1 for t in tks if _holds_ticker(monitor_results, t))
+
 class TradingAgent:
     """
     Autonomous defined-risk options agent (credit / debit spreads, calendars,
@@ -2368,18 +2376,21 @@ class TradingAgent:
         halt = self._trading_halt_result(account_balance, monitor_results)
         if halt is not None:
             return halt
-        try:
-            res = self._stage_same_day(account_balance, buying_power, account_type,
-                                       market_open, monitor_results, tickers_with_positions)
-        except Exception as exc:
-            logger.exception("Same-day momentum stage failed: %s", exc)
-            self._exception_monitor.record(source="agent._stage_same_day", exc=exc,
-                                           message=f"same-day stage {type(exc).__name__}: {exc}")
-            res = None
-        finally:
-            self._set_trade_risk_pct(self._cycle_risk_pct)
-        if res:
-            self._same_day_results.append(res)
+        for tk in self.preset.same_day_ticker_list():
+            # One ticker's failure must not skip the others (skill 72 §4 "More tickers").
+            try:
+                res = self._stage_same_day(account_balance, buying_power, account_type,
+                                           market_open, monitor_results, tickers_with_positions,
+                                           ticker=tk)
+            except Exception as exc:
+                logger.exception("[%s] Same-day momentum stage failed: %s", tk, exc)
+                self._exception_monitor.record(source="agent._stage_same_day", exc=exc,
+                                               message=f"same-day stage {tk} {type(exc).__name__}: {exc}")
+                res = None
+            finally:
+                self._set_trade_risk_pct(self._cycle_risk_pct)
+            if res:
+                self._same_day_results.append(res)
         skip = self._market_state_skip(tickers, account_balance, monitor_results)
         if skip is not None and self._same_day_results:
             skip["new_trades"] = list(self._same_day_results)
@@ -2387,8 +2398,10 @@ class TradingAgent:
 
     def _stage_same_day(self, balance: float, buying_power: float, account_type: str,
                         market_open: bool, monitor_results: Dict,
-                        tickers_with_positions: Set[str]) -> Optional[Dict]:
-        """Same-day momentum debit (skill 72): at most one attempt per entry
+                        tickers_with_positions: Set[str],
+                        ticker: Optional[str] = None) -> Optional[Dict]:
+        """Same-day momentum debit (skill 72) on ``ticker`` (default: the
+        first of ``same_day_ticker_list()``): at most one attempt per entry
         slot, only while the prior VIX close ≥ ``same_day_min_vix``; buys the
         0DTE vertical in the direction of the move since 09:35 ET."""
         pre = self.preset
@@ -2396,8 +2409,10 @@ class TradingAgent:
             return None
         from trading_agent import same_day_momentum as sdm
         now = self._now_et()
-        tk, today = str(pre.same_day_ticker), now.date().isoformat()
-        st = sdm.load_state(now.date())
+        tk = str(ticker or pre.same_day_ticker_list()[0])
+        today = now.date().isoformat()
+        state_fp = sdm.state_path(tk)
+        st = sdm.load_state(now.date(), state_fp)
         if sdm.past_close(now, pre.same_day_close_et) or now.time() < sdm.REF_TIME_ET:
             return None
         calls = self.data_provider.fetch_option_chain(tk, today, "call") or []
@@ -2410,13 +2425,13 @@ class TradingAgent:
         if st.open_ref is None:
             st.open_ref = round(spot, 2)
             logger.info("[%s] same-day: reference price %.2f recorded", tk, spot)
-        sdm.save_state(st)
+        sdm.save_state(st, state_fp)
         slot = sdm.due_slot(now, pre.same_day_entry_times_et, pre.same_day_entry_window_min,
                             st.slots_used)
         if slot is None:
             return None
         st.slots_used.append(slot)                 # one attempt per slot, whatever the outcome
-        sdm.save_state(st)
+        sdm.save_state(st, state_fp)
         vix = sdm.prior_vix_close(now.date())
         side = sdm.direction(spot, st.open_ref)
         reason = self._same_day_skip_reason(tk, vix, side, monitor_results, balance,
@@ -2442,7 +2457,7 @@ class TradingAgent:
             return {"ticker": tk, "status": "skipped", "reason": f"same-day: {reason}"}
         plan = sdm.build_plan(ticker=tk, expiration=today, side=side, spot=spot,
                               contracts=calls if side == "call" else puts,
-                              width=float(pre.same_day_width), regime="same_day",
+                              width=float(pre.same_day_width_for(spot)), regime="same_day",
                               max_leg_cents=float(pre.max_leg_spread_cents),
                               max_leg_pct=float(pre.max_leg_spread_pct_mid),
                               slippage=float(pre.same_day_debit_slippage))
@@ -2510,6 +2525,12 @@ class TradingAgent:
             return "no move since the 09:35 reference"
         if tk in tickers_with_positions or _holds_ticker(monitor_results, tk):
             return "existing position or pending order"
+        cap = int(getattr(pre, "same_day_max_open", 1) or 1)
+        n_open = _same_day_open(monitor_results) + sum(
+            1 for r in getattr(self, "_same_day_results", None) or []
+            if (r.get("execution") or {}).get("status") in ("submitted", "dry_run"))
+        if n_open >= cap:
+            return f"same-day cap: {n_open} open (max {cap})"
         used, budget = self._total_risk_state(monitor_results, balance)
         if budget - used < balance * float(pre.same_day_max_risk_pct):
             return f"total risk cap (${used:.0f} of ${budget:.0f} used)"

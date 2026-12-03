@@ -1,7 +1,7 @@
 # Same-Day Momentum Debit
 
-> **One-line summary:** on days whose prior VIX close ≥ `same_day_min_vix` (0 = every day; the paper preset runs at 0 since 2026-11-28), buy a 0DTE ≈ATM SPY debit vertical in the direction of the move since 09:35 ET at fixed entry times, and close it the same session (target / stop at 50 % of the debit, forced close 15:25 ET).
-> **Source of truth:** [`trading_agent/same_day_momentum.py`](../../trading_agent/same_day_momentum.py), [`trading_agent/agent.py:2343-2480`](../../trading_agent/agent.py), [`trading_agent/position_monitor.py:1096-1130`](../../trading_agent/position_monitor.py)
+> **One-line summary:** on days whose prior VIX close ≥ `same_day_min_vix` (0 = every day; the paper preset runs at 0 since 2026-11-28), buy a 0DTE ≈ATM debit vertical on SPY (paper: SPY / QQQ / IWM since 2026-12-02, ≤ 2 open) in the direction of the move since 09:35 ET at fixed entry times, and close it the same session (target / stop at 50 % of the debit, forced close 15:25 ET).
+> **Source of truth:** [`trading_agent/same_day_momentum.py`](../../trading_agent/same_day_momentum.py), [`trading_agent/agent.py:2367-2535`](../../trading_agent/agent.py), [`trading_agent/position_monitor.py:1096-1130`](../../trading_agent/position_monitor.py)
 > **Phase:** 2  •  **Group:** strategy / risk
 > **Depends on:** `58_market_state_playbook.md`, `59_debit_spreads_calendars.md`, `62_kill_switch_drawdown_governor.md`, `69_intraday_chain_log.md`
 > **Consumed by:** `agent.py` (`_stage2_gates` → `_stage_same_day`), `position_monitor.py` (`_check_same_day_exit`), `session_brief.py` (pre-market line)
@@ -17,12 +17,15 @@ In a high-volatility sell-off every multi-day playbook is blocked or loses (rese
 ```text
 eligible   = same_day_mode == "live" and (same_day_min_vix == 0 or VIX_close(prior session) ≥ same_day_min_vix)
              and no open position on the ticker
+             and open same-day tickers (held + submitted this cycle) < same_day_max_open
+tickers    = same_day_tickers or (same_day_ticker,)   — each with its own ref, slots, spots
 ref        = implied spot of the first cycle at/after 09:35 ET   (median K + C_mid − P_mid)
 slot       = entry time t with t ≤ now < t + same_day_entry_window_min, not used today
 side       = "call" if spot > ref, "put" if spot < ref, none if equal
 past       = last recorded spot ≤ now − same_day_confirm_min (else ref)
 confirmed  = direction(spot, past) == side       (required when same_day_confirm_min > 0)
-long K     = listed 0DTE strike nearest spot;  short K = nearest long ± same_day_width
+width      = spot × same_day_width_pct if > 0 else same_day_width
+long K     = listed 0DTE strike nearest spot;  short K = nearest long ± width
 debit      = ask_long − bid_short (natural);  max_debit = debit + same_day_debit_slippage;  max_loss = 100 × debit
 risk pct   = min(same_day_max_risk_pct, max_loss × max_contracts × 1.10 / equity)
 exits      : now ≥ min(same_day_close_et, NYSE close − 35 min) → DTE_SAFETY (immediate)
@@ -33,7 +36,7 @@ exits      : now ≥ min(same_day_close_et, NYSE close − 35 min) → DTE_SAFET
 ## 3. Reference Python Implementation
 
 ```python
-# trading_agent/same_day_momentum.py:75-85
+# trading_agent/same_day_momentum.py:87-97
 def due_slot(now_et: datetime, entry_times: Sequence[str], window_min: int,
              used: Sequence[str]) -> Optional[str]:
     """The entry time whose window [t, t + window_min) contains ``now_et``
@@ -48,7 +51,7 @@ def due_slot(now_et: datetime, entry_times: Sequence[str], window_min: int,
 ```
 
 ```python
-# trading_agent/same_day_momentum.py:88-93
+# trading_agent/same_day_momentum.py:100-105
 def direction(spot: float, ref: Optional[float]) -> Optional[str]:
     """"call" when price is above the 09:35 reference, "put" when below,
     None without a reference or on an exactly flat tape."""
@@ -58,7 +61,7 @@ def direction(spot: float, ref: Optional[float]) -> Optional[str]:
 ```
 
 ```python
-# trading_agent/same_day_momentum.py:201-208
+# trading_agent/same_day_momentum.py:267-274
 def trade_risk_pct(plan, balance: float, max_risk_pct: float, max_contracts: int) -> float:
     """Per-trade risk fraction that sizes ``plan`` to at most
     ``max_contracts`` (10 % headroom for the live re-quote) and never
@@ -70,7 +73,7 @@ def trade_risk_pct(plan, balance: float, max_risk_pct: float, max_contracts: int
 ```
 
 ```python
-# trading_agent/agent.py:2319-2346
+# trading_agent/agent.py:2367-2397
     def _stage2_gates(self, tickers, account_balance: float, buying_power: float,
                       account_type: str, market_open: bool, monitor_results: Dict,
                       tickers_with_positions: Set[str]) -> Optional[Dict]:
@@ -78,16 +81,19 @@ def trade_risk_pct(plan, balance: float, max_risk_pct: float, max_contracts: int
         halt = self._trading_halt_result(account_balance, monitor_results)
         if halt is not None:
             return halt
-        try:
-            res = self._stage_same_day(account_balance, buying_power, account_type,
-                                       market_open, monitor_results, tickers_with_positions)
-        except Exception as exc:
-            logger.exception("Same-day momentum stage failed: %s", exc)
-            ...
-        finally:
-            self._set_trade_risk_pct(self._cycle_risk_pct)
-        if res:
-            self._same_day_results.append(res)
+        for tk in self.preset.same_day_ticker_list():
+            # One ticker's failure must not skip the others.
+            try:
+                res = self._stage_same_day(account_balance, buying_power, account_type,
+                                           market_open, monitor_results, tickers_with_positions,
+                                           ticker=tk)
+            except Exception as exc:
+                logger.exception("[%s] Same-day momentum stage failed: %s", tk, exc)
+                ...
+            finally:
+                self._set_trade_risk_pct(self._cycle_risk_pct)
+            if res:
+                self._same_day_results.append(res)
         skip = self._market_state_skip(tickers, account_balance, monitor_results)
         if skip is not None and self._same_day_results:
             skip["new_trades"] = list(self._same_day_results)
@@ -122,7 +128,7 @@ def trade_risk_pct(plan, balance: float, max_risk_pct: float, max_contracts: int
 
 `_check_debit_exit` calls `_same_day_forced_close` before the mark-plausibility check, so a legged-out leg (whose P&L is outside a spread's range) is still closed at the cut-off.
 
-Preset fields (`strategy_presets.py`, all defaulted, `same_day_mode="off"`): `same_day_ticker` SPY, `same_day_min_vix` 25, `same_day_entry_times_et` 10:00 / 11:00 / 12:30 / 14:00, `same_day_entry_window_min` 20, `same_day_width` $5, `same_day_target_pct` / `same_day_stop_pct` 0.50, `same_day_close_et` 15:25, `same_day_max_risk_pct` 0.01, `same_day_max_contracts` 1, `same_day_debit_slippage` $0.03 (2026-11-28; 0–0.25), `same_day_confirm_min` 30 (2026-11-28; 0–120, 0 = off). Summary tag ` • SameDay SPY VIX≥25 @… TP50%/SL50% close 15:25 ≤1c 1.0% slip $0.03 confirm 30m` (`any VIX` at floor 0); Streamlit panel "Same-day momentum debit" (VIX slider from 0).
+Preset fields (`strategy_presets.py`, all defaulted, `same_day_mode="off"`): `same_day_ticker` SPY, `same_day_min_vix` 25, `same_day_entry_times_et` 10:00 / 11:00 / 12:30 / 14:00, `same_day_entry_window_min` 20, `same_day_width` $5, `same_day_target_pct` / `same_day_stop_pct` 0.50, `same_day_close_et` 15:25, `same_day_max_risk_pct` 0.01, `same_day_max_contracts` 1, `same_day_debit_slippage` $0.03 (2026-11-28; 0–0.25), `same_day_confirm_min` 30 (2026-11-28; 0–120, 0 = off), `same_day_tickers` () = (`same_day_ticker`,), `same_day_max_open` 1 (1–5), `same_day_width_pct` 0.0 (0–0.05; 0 = dollar width) (all 2026-12-02). Summary tag ` • SameDay SPY VIX≥25 @… TP50%/SL50% close 15:25 ≤1c 1.0% slip $0.03 confirm 30m` (`any VIX` at floor 0; with several tickers ` • SameDay SPY,QQQ,IWM any VIX ≤2 open @… 0.68% wide …`); Streamlit panel "Same-day momentum debit" (VIX slider from 0; tickers comma list, max open, width % of spot).
 
 ## 4. Edge Cases / Guardrails
 
@@ -145,6 +151,7 @@ Preset fields (`strategy_presets.py`, all defaulted, `same_day_mode="off"`): `sa
 - **Stop cool-down** — a same-day stop does not start the 5-session cool-down for SPY (close rows carry `playbook`; `_stops_from` skips them).
 - **Stage failure** — any exception is logged, recorded with the exception monitor, and the cycle carries on with the regular pipeline.
 - **Entry counter before the entry gates (2026-11-25)** — the stage submits before `_begin_entry_gates` creates the hourly entry counter; `_count_entry` creates it when missing, and the open alert is sent before the count, so a counter error can never swallow the alert.
+- **More tickers (2026-12-02)** — the paper preset trades SPY, QQQ and IWM (`same_day_tickers`), to collect trades faster than SPY alone (7 closes in 6 sessions). `_stage2_gates` runs `_stage_same_day(…, ticker=tk)` per ticker, each in its own try/except (one ticker's chain failure does not skip the others). Each ticker has its own state sentinel (`sdm.state_path`: SPY keeps `same_day_state.json`, others `same_day_state_QQQ.json`), so references, slots and spots never mix. The three move together — most days all three take the same side and win or lose together, so 3 trades are worth roughly 1.3 independent ones — hence `same_day_max_open` 2: `_same_day_open` (tickers with an explicitly same-day position left after this cycle's closes) plus this cycle's submitted or dry-run attempts; a rejected attempt does not count. Tickers run in list order, so SPY takes the first place in a slot and IWM is the one usually capped (`skipped_same_day`, "same-day cap: 2 open (max 2)"; the logged chains still let the replay score it). Width scales with spot (`same_day_width_pct` 0.0068 ≈ SPY $5, QQQ ~$4.5 → nearest strike, IWM ~$1.9 → $2). Each ticker's gamma wall comes from its own skill-68 row (SPY / QQQ / IWM). QQQ / IWM have daily 0DTE expiries and the same Alpaca 0DTE cut-offs as SPY. Review with the 12-21 QQQ / IWM replay (research_credit_vol.md §14).
 - **Early-close days (2026-11-24)** — `effective_close(day, close_et)` caps the forced close at `CLOSE_MARGIN_MIN` (35) minutes before the NYSE close from `calendar_utils.session_close_et`: 12:25 on the Friday after Thanksgiving (13:00 close), so the 12:30 / 14:00 slots never open and a position is closed before the bell. A calendar failure keeps `same_day_close_et`; the pre-market brief shows the day's real close time.
 
 ## 5. Cross-References
@@ -160,4 +167,4 @@ Preset fields (`strategy_presets.py`, all defaulted, `same_day_mode="off"`): `sa
 
 ---
 
-*Last verified against repo HEAD on 2026-12-01.*
+*Last verified against repo HEAD on 2026-12-02.*
