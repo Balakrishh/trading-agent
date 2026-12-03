@@ -203,6 +203,7 @@ def _agent(tmp_path, monkeypatch, *, now=datetime(2026, 11, 24, 10, 5), vix=27.0
     me._same_day_alert = TradingAgent._same_day_alert.__get__(me)
     me._set_trade_risk_pct = lambda pct: (risk_pcts.append(pct), setattr(rm, "max_risk_pct", pct))
     me._same_day_skip_reason = TradingAgent._same_day_skip_reason.__get__(me)
+    me._entered = TradingAgent._entered
     me.sent, me.risk_pcts = sent, risk_pcts
     return me
 
@@ -554,3 +555,31 @@ def test_min_debit_and_slippage_pct_tag_and_validation():
     assert ok == {"same_day_debit_slippage_pct": 0.08, "same_day_min_debit_pct": 0.15}
     assert _coerce_overrides({"same_day_debit_slippage_pct": 0.6, "same_day_min_debit_pct": -0.1}) == {}
     assert _coerce_overrides({"same_day_min_debit_pct": True}) == {}
+
+
+# ── 7. Open-risk bookkeeping counts only orders that went out (2026-12-03) ──
+
+def test_total_risk_counts_only_sent_same_day_orders(monkeypatch):
+    """12-03 11:00: SPY's order was cancelled by the live debit check, yet
+    the next ticker saw "Open defined risk $129.00"."""
+    from trading_agent import position_caps
+    monkeypatch.setattr(position_caps, "open_defined_risk", lambda mr: 100.0)
+    me = SimpleNamespace(preset=SimpleNamespace(max_total_risk_pct=0.2),
+                         _submitted_risk=TradingAgent._submitted_risk, _entered=TradingAgent._entered)
+    me._same_day_results = [
+        {"ticker": "SPY", "max_loss": 129.0, "execution": {"status": "rejected"}},
+        {"ticker": "QQQ", "max_loss": 149.0, "execution": {"status": "submitted", "qty": 1}},
+        {"ticker": "IWM", "max_loss": 58.0, "execution": {"status": "dry_run", "qty": 2}},
+        {"ticker": "DIA", "status": "skipped", "reason": "same-day: cap"},
+    ]
+    assert TradingAgent._total_risk_state(me, {}, 10_000.0) == (100.0 + 149.0 + 116.0, 2_000.0)
+    me._same_day_results = None
+    assert TradingAgent._total_risk_state(me, {}, 10_000.0) == (100.0, 2_000.0)
+
+
+@pytest.mark.parametrize("result, want", [
+    ({"execution": {"status": "submitted"}}, True), ({"execution": {"status": "dry_run"}}, True),
+    ({"execution": {"status": "rejected"}}, False), ({"status": "skipped"}, False), (None, False),
+])
+def test_entered(result, want):
+    assert TradingAgent._entered(result) is want
