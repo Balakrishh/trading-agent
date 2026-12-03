@@ -381,3 +381,20 @@ Prompted by the 12-01 11:00 call debit (738 / 743) with the call wall at 740. **
 Straddles lose in every VIX bucket, in "cheap vol" (ATM IV < 20-day realized) and in every period; 2020–2025 ≈ break-even at best. Buying after a spike is the worst — the spike is already in the price. Long puts lose heavily; long calls gain only the market's drift (negative 2008–2012), a leveraged directional bet the LEAPS sleeve already covers.
 
 Rolling tail hedge (10Δ ~60 DTE put, bought every 21 sessions, sold 21 later): SPY paid in 2008 (+12.6 % of one contract's notional) and 2020 (+9.1 %), cost 1–5 % in every other year; 18 years −$8.2k per contract on $36.6k of premium. IWM similar; QQQ missed 2020 (data gaps). At the agent's size one SPY contract (~$70k notional) costs ~$2.5–3.5k a year, ~10 % of equity, against a book whose spreads are already defined-risk. No long-volatility playbook; the market-state hedge suggestion (an idea for `/propose`, never an order) stays the hedge path.
+
+## 18. Lifting the HighIV block once VIX calms down (2026-12-02)
+
+`scripts/research/vix_release_study.py` — after November 2026 (−4.4 %, −3.6 %, +4.7 % days) the HighIV block (live `RegimeClassifier._compute_iv_rank` > 95 on ~138 daily closes) held every ticker at rank 100 for three weeks while VIX fell back to 18. Would a release — VIX < 20 and below its level 5 sessions ago — have found good bull put spreads? Real SPY / QQQ / IWM chains 2008–2025, `credit_chain_backtest` fills, agent stops without proximity, one position per ticker. 11,389 ticker-days, 1,112 blocked, 339 of those with the release condition.
+
+| entries | vol-band put 14 d 0.25Δ 2 % tp30 | vertical 21 d 0.25Δ 2.5 % tp50 |
+|---|---|---|
+| normal (rank ≤ 95, live) | n=2,269, 89 %, **+0.010**, maxDD 19.1 % | n=1,387, 87 %, **+0.020** [+0.002, +0.036], maxDD 14.4 % |
+| blocked, release | n=142, 86 %, **−0.013** [−0.076, +0.036] | n=116, 84 %, **−0.010** [−0.090, +0.051] |
+| blocked, not release | n=233, −0.017 | n=163, −0.001 |
+| live + release | +0.008, CAGR 2.4 → 2.0 %, maxDD → 21.7 % | +0.019, CAGR 3.0 → 3.1 %, maxDD → 17.0 % |
+
+(avg P&L per $ risked, win rate, month-block CI95; adding VIX/VIX3M < 1 changes nothing.)
+
+- **The release loses.** Most release episodes win small (+0.04 … +0.12 per $), but the bad ones are the calm before a second leg down: 2018-10 (−0.37 / −0.18, before the Q4 crash), 2021-12 (−0.29 on the vertical), 2022-02 (−0.50 / −0.39, before the invasion), 2025-03 (−0.30 / −0.28, before the tariff crash), 2025-10 (−0.75 on the vertical). Positive in 2008–16, negative in 2017–25 (−0.03 to −0.04).
+- Adding the release to the live rule raises the max drawdown by 2.6 points on both shapes and does not improve the average. Realized vol staying high while VIX calms is not a sign the risk is over — the block waiting for the 20-day window to roll off is the better rule. Consistent with §2 ("after a spike, vol receding": no edge) and §11 (no early post-capitulation trigger beats the live RECOVERY rule).
+- No change. The block lifts on its own as November's big days leave the window (~12-07 for SPY in calm markets).
