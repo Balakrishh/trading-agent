@@ -144,7 +144,7 @@ def notify_position_closed(self, ticker: str, strategy: str,
                            max_loss: float) -> bool:
 ```
 
-Both fire inline with the corresponding journal write — `notify_position_opened` after `_log_signal` records `action="submitted"`, `notify_position_closed` after `_journal_close_event` records `action="closed"`. Both route through `_send_telegram_alert` with event-scoped dedup keys (`position_opened:<exp>` and `position_closed:<exp>:<exit_signal>`) so a repeat journal write of the same event — e.g. a synthetic dry-run "close" that re-fires every cycle because the underlying position is still open — does NOT spam the operator. A legitimate same-day re-trade at a different expiration produces a different dedup key and alerts normally.
+Both fire inline with the corresponding journal write — `notify_position_opened` after `_log_signal` records `action="submitted"`, `notify_position_closed` after `_journal_close_event` records `action="closed"`. Both route through `_send_telegram_alert` with event-scoped dedup keys (`position_opened:<exp>` — same-day entries append ` (<slot> slot)` — and `position_closed:<exp>:<short strikes>:<opened_at>:<exit_signal>`) so a repeat journal write of the same event — e.g. a synthetic dry-run "close" that re-fires every cycle because the underlying position is still open — does NOT spam the operator. A second position on the same ticker and expiry (different strikes or open time) produces a different key and alerts normally. Until 2026-12-02 the close key was `<exp>:<exit_signal>` only, and the 12:30 same-day SPY close (+$33) was swallowed by the 11:00 one (both 0DTE, both `profit_target`).
 
 ### 3.7 Defensive-roll activity in Open Positions table
 
@@ -223,4 +223,4 @@ Renders one red-bordered HTML block listing every stuck ticker with time, strate
 
 ---
 
-*Last verified against repo HEAD on 2026-11-30.*
+*Last verified against repo HEAD on 2026-12-02.*

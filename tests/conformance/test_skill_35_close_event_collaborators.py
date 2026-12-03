@@ -502,3 +502,32 @@ def test_item_6_close_alert_notifier_exposes_all_six_wrappers() -> None:
             f"is the bug pattern that produced the 48-hour "
             f"ticker-drop TypeError."
         )
+
+
+def test_skill_35_close_alert_key_separates_positions_on_one_expiry():
+    """2026-12-02: two same-day SPY spreads (11:00 739/744, 12:30 740/745),
+    both 0DTE, both closed at profit_target — the 12:30 alert was deduped
+    against the 11:00 one. The key now carries the short strikes and the
+    open time; the same position closing twice still shares one key."""
+    from trading_agent.close_event_collaborators import CloseAlertNotifier
+    sent: list = []
+    n = CloseAlertNotifier(send_alert=lambda **kw: sent.append(kw["alert_type"]),
+                           telegram=_FakeTelegram())
+
+    def spread(short, opened):
+        s = _FakeSpread()
+        s.underlying, s.expiration, s.short_strikes, s.opened_at = "SPY", "2026-12-02", [short], opened
+        return s
+
+    ctx = {**_make_ctx(), "expiration": "2026-12-02", "exit_signal": "profit_target"}
+    n.notify_position_closed(spread=spread(744.0, "2026-12-02T16:00:58"), ctx=ctx)
+    n.notify_position_closed(spread=spread(745.0, "2026-12-02T17:30:09"), ctx=ctx)
+    n.notify_position_closed(spread=spread(745.0, "2026-12-02T17:30:09"), ctx=ctx)
+    assert sent[0] == "position_closed:2026-12-02:744:2026-12-02T16:00:58:profit_target"
+    assert sent[0] != sent[1] and sent[1] == sent[2]
+    # Same strikes re-opened at a later slot is still a different position.
+    n.notify_position_closed(spread=spread(744.0, "2026-12-02T19:00:20"), ctx=ctx)
+    assert sent[3] != sent[0]
+    # No strikes / open time recorded: key degrades to the old shape plus empty parts.
+    n.notify_position_closed(spread=_FakeSpread(), ctx=_make_ctx())
+    assert sent[4] == "position_closed:2026-06-20:::STRIKE_PROXIMITY"
