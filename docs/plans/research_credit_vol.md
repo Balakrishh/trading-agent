@@ -398,3 +398,28 @@ Rolling tail hedge (10Δ ~60 DTE put, bought every 21 sessions, sold 21 later): 
 - **The release loses.** Most release episodes win small (+0.04 … +0.12 per $), but the bad ones are the calm before a second leg down: 2018-10 (−0.37 / −0.18, before the Q4 crash), 2021-12 (−0.29 on the vertical), 2022-02 (−0.50 / −0.39, before the invasion), 2025-03 (−0.30 / −0.28, before the tariff crash), 2025-10 (−0.75 on the vertical). Positive in 2008–16, negative in 2017–25 (−0.03 to −0.04).
 - Adding the release to the live rule raises the max drawdown by 2.6 points on both shapes and does not improve the average. Realized vol staying high while VIX calms is not a sign the risk is over — the block waiting for the 20-day window to roll off is the better rule. Consistent with §2 ("after a spike, vol receding": no edge) and §11 (no early post-capitulation trigger beats the live RECOVERY rule).
 - No change. The block lifts on its own as November's big days leave the window (~12-07 for SPY in calm markets).
+
+## 19. A minimum size for the same-day 30-minute confirmation (2026-12-06)
+
+`scripts/research/same_day_confirm_strength_study.py` — the live confirmation (§12) only asks that the last 30 minutes moved the same way as the move since 09:35. On 12-04 both 11:00 losers (SPY / QQQ put debits, −$147) "confirmed" on a 0.03–0.04 % move; both 12:30 winners moved 0.24–0.38 %. Replay of the live rules on the intraday chain log (SPY 11-09 → 12-04, QQQ / IWM 11-25 → 12-04; 93 slots): slots 11:00 / 12:30 / 14:00, parity spot, 0.68 % width, debit ≥ 15 % of width, one position per ticker, cap 2 (SPY → QQQ → IWM), exits at mid ±50 % / 15:25, fills at natural, recent price from the live `price_minutes_ago`.
+
+| recent move in the trade's direction (every slot, no cap) | n | win | per $ |
+|---|---|---|---|
+| against (≤ 0) | 32 | 34 % | −0.158 |
+| 0 – 0.05 % | 7 | 57 % | +0.097 |
+| 0.05 – 0.10 % | 4 | 75 % | +0.280 |
+| 0.10 – 0.20 % | 10 | 70 % | +0.413 |
+| > 0.20 % | 32 | 91 % | +0.440 |
+
+| live sequencing, minimum recent move | n | win | per $ | total |
+|---|---|---|---|---|
+| > 0 (live today) | 38 | 82 % | +0.379 | +$1,946 |
+| > 0.05 % | 35 | 86 % | +0.413 | +$1,983 |
+| > 0.10 % | 32 | 88 % | +0.433 | +$1,928 |
+| > 0.20 % | 28 | 89 % | +0.433 | +$1,785 |
+| > 0.30 % | 18 | 83 % | +0.353 | +$986 |
+
+- **The confirmation's strength matters; its sign alone is noisy.** Win rate and return per $ rise with the size of the recent move. Below ~0.05 % the sign is measurement noise: live and replay read the same 12-04 11:00 SPY slot as +0.027 % and −0.048 % (a few seconds and a parity estimate apart).
+- A 0.05–0.10 % minimum keeps the total and raises the return per $ (fewer, better trades); above 0.20 % it starts to cut winners. Halves: 0.10 % helps the later half (+0.353 → +0.448) and is flat on the earlier one (+0.426 → +0.410); per ticker it helps QQQ / IWM and is flat on SPY. Small sample (17 days, one regime: the November sell-off and rebound).
+- **The replay matches live trade by trade** (§4 of the script's output): every live same-day trade since the confirmation went live (11-30) has the same outcome in the replay. The gap between the replay's ~82 % wins and live's ~53 % comes from the trades before the confirmation and the dropped 10:00 slot; since 11-30 live is 10 trades, 7 wins, +$190.
+- Recommendation: a minimum recent move of **0.05 %** — just above the live-vs-replay measurement noise, no loss of total in the replay. On the live trades it would have skipped 12-04 11:00 SPY / QQQ (−$147) and 12-03 12:30 IWM (−$14), and 12-02 12:30 SPY (+$33) and 12-03 11:00 IWM (+$32). Re-check 0.05 vs 0.10 % in the 12-21 review.

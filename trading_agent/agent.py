@@ -2435,13 +2435,21 @@ class TradingAgent:
                                             tickers_with_positions)
         confirm_min = int(getattr(pre, "same_day_confirm_min", 0) or 0)
         past = sdm.price_minutes_ago(st.spots, now, confirm_min or 30, fallback=st.open_ref)
-        recent_ok = sdm.confirmed(side, spot, past)
+        min_move = float(getattr(pre, "same_day_confirm_min_move_pct", 0.0) or 0.0)
+        recent_ok = sdm.confirmed(side, spot, past, min_move)
+        move = sdm.recent_move(side, spot, past)
         if not reason and confirm_min > 0 and not recent_ok:
-            reason = (f"last {confirm_min} min {sdm.direction(spot, past) or 'flat'} "
-                      f"against the {side} move since 09:35")
+            if move is not None and move > 0:
+                reason = (f"last {confirm_min} min {move:+.3%} with the {side} move since "
+                          f"09:35, below the {min_move:.2%} minimum")
+            else:
+                reason = (f"last {confirm_min} min {sdm.direction(spot, past) or 'flat'} "
+                          f"against the {side} move since 09:35")
         ctx = {"playbook": sdm.PLAYBOOK, "slot": slot, "prior_vix": vix,
                "open_ref": st.open_ref, "spot": round(spot, 2), "side": side,
-               "confirm_min": confirm_min, "price_confirm_ago": past, "confirmed": recent_ok}
+               "confirm_min": confirm_min, "price_confirm_ago": past, "confirmed": recent_ok,
+               "recent_move_pct": None if move is None else round(move, 6),
+               "confirm_min_move_pct": min_move}
         try:
             from trading_agent import gamma_exposure
             ctx.update(sdm.gamma_wall(gamma_exposure.latest_rows(), tk, side, spot, now.date()))

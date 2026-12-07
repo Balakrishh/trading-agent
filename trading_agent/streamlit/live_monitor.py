@@ -3114,6 +3114,12 @@ def _custom_inputs(seed: PresetConfig) -> Dict:
                 key="cust_same_day_confirm",
                 help="Enter only when the last N minutes moved the same way as the move "
                      "since 09:35 (research_credit_vol.md §12).")
+            same_day_confirm_move = st.number_input(
+                "Confirm minimum move (share of spot)", 0.0, 0.01,
+                float(getattr(seed, "same_day_confirm_min_move_pct", 0.0)), 0.0001,
+                format="%.4f", key="cust_same_day_confirm_move",
+                help="0.0005 = the last N minutes must move ≥ 0.05 % with the trade "
+                     "(research_credit_vol.md §19). 0 = any move in the right direction.")
             same_day_close_wait = st.number_input(
                 "Close wait per ladder step (s)", 1.0, 30.0,
                 float(getattr(seed, "same_day_close_wait_s", 15.0)), 1.0,
@@ -3454,6 +3460,7 @@ def _custom_inputs(seed: PresetConfig) -> Dict:
         "same_day_min_debit_pct":       float(same_day_min_debit),
         "same_day_confirm_min":         int(same_day_confirm),
         "same_day_close_wait_s":        float(same_day_close_wait),
+        "same_day_confirm_min_move_pct": float(same_day_confirm_move),
         "leaps_sleeve_mode":            "live" if leaps_on else "off",
         "leaps_sleeve_leaps_pct":       float(leaps_pct),
         "leaps_sleeve_spread_pct":      float(leaps_spread_pct),
