@@ -604,6 +604,10 @@ class PresetConfig:
     # 09:35. Logged 0DTE quotes, 52 trades: +0.22 per $ when they agree,
     # −0.11 when not. 0 = off (the check is still journalled).
     same_day_confirm_min:              int   = 30
+    # Seconds per close-ladder rung for same-day positions (2026-12-04): the
+    # 15 s default × 4 rungs held SPY's 12-04 target close 50 s behind
+    # QQQ's (+$81 at the signal, +$43 filled). 15 = the executor default.
+    same_day_close_wait_s:             float = 15.0
     # More tickers (2026-12-02, skill 72 §4 "More tickers"): () = (same_day_ticker,).
     # Each ticker has its own 09:35 reference and slots; at most
     # ``max_open`` same-day positions at once across all of them (SPY /
@@ -714,7 +718,8 @@ class PresetConfig:
                 f"{self.same_day_max_risk_pct:.1%} slip ${self.same_day_debit_slippage:.2f}"
                 + (f"/{self.same_day_debit_slippage_pct:.0%}" if self.same_day_debit_slippage_pct else "")
                 + (f" min debit {self.same_day_min_debit_pct:.0%}W" if self.same_day_min_debit_pct else "")
-                + (f" confirm {self.same_day_confirm_min}m" if self.same_day_confirm_min else ""))
+                + (f" confirm {self.same_day_confirm_min}m" if self.same_day_confirm_min else "")
+                + (f" close wait {self.same_day_close_wait_s:g}s" if self.same_day_close_wait_s != 15.0 else ""))
 
     def _vol_band_tag(self) -> str:
         tag = "" if self.credit_strike_proximity_exit else " • Credit prox exit off"
@@ -1044,6 +1049,10 @@ def _coerce_overrides(overrides: Dict) -> Dict:
     if slip is not None and not (isinstance(slip, (int, float)) and 0 <= float(slip) <= 0.25):
         logger.warning("Invalid same_day_debit_slippage %r — using the default",
                        out.pop("same_day_debit_slippage"))
+    cw = out.get("same_day_close_wait_s")
+    if cw is not None and not (isinstance(cw, (int, float)) and not isinstance(cw, bool)
+                               and 1 <= float(cw) <= 30):
+        logger.warning("Invalid same_day_close_wait_s %r — using the default", out.pop("same_day_close_wait_s"))
     for k in ("same_day_debit_slippage_pct", "same_day_min_debit_pct"):
         v = out.get(k)
         if v is not None and not (isinstance(v, (int, float)) and not isinstance(v, bool)

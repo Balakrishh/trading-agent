@@ -191,6 +191,15 @@ def close_order_prices(legs, quotes: Dict) -> Optional[Tuple[float, float, List[
 STOP_LADDER_STEPS = 3
 
 
+def _close_wait(spread) -> Optional[float]:
+    """Per-rung close wait set on the position (same-day, skill 72 §4);
+    None = ``CLOSE_FILL_WAIT_S``."""
+    w = getattr(spread, "close_wait_s", None)
+    if isinstance(w, (int, float)) and not isinstance(w, bool) and w > 0:
+        return float(w)
+    return None
+
+
 def _is_debit_stop(spread) -> bool:
     """A debit spread / calendar closing on its plain stop (not a hard stop
     or strike-proximity emergency)."""
@@ -1502,7 +1511,7 @@ class OrderExecutor:
             order = self._submit_close_order(spread, legs_payload, qty, price)
             if order is None:
                 continue
-            status = self._await_fill(order["id"])
+            status = self._await_fill(order["id"], wait_s=_close_wait(spread))
             if status == "filled":
                 fill_debit = self._order_fill_price(order["id"])
                 if fill_debit is None:

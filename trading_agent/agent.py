@@ -1379,7 +1379,7 @@ class TradingAgent:
             )
 
         closed = []
-        for spread in spreads:
+        for spread in self._exit_order(spreads):
             if self._should_exit_spread(spread):
                 # ── Cooldown guard ────────────────────────────────────────
                 # If this ticker has hit PARTIAL_CLOSE_COOLDOWN_THRESHOLD
@@ -1529,10 +1529,7 @@ class TradingAgent:
                         fill_status="dry_run", dry_run=True,
                     )
                 else:
-                    if spread.exit_signal == ExitSignal.PROFIT_TARGET:
-                        # Skill 59 §4 (2026-11-06): a mid-judged debit exit
-                        # ladders from mid and may give back only so much.
-                        spread.close_min_profit = self.position_monitor.debit_close_floor(spread)
+                    self._prepare_close(spread)
                     result = self.executor.close_spread(spread)
                     closed.append(result)
                     if isinstance(result, dict) and result.get("deferred"):
@@ -3245,6 +3242,26 @@ class TradingAgent:
                              sector_for=sector_for,
                              max_positions_per_ticker=self._max_per_ticker(),
                              max_positions_per_sector=MAX_POSITIONS_PER_SECTOR)
+
+    @staticmethod
+    def _exit_order(spreads) -> List:
+        """Same-day (0DTE) positions first, otherwise unchanged (2026-12-04,
+        skill 72 §4): their marks move in seconds, and every close before
+        them can hold the cycle for a full ladder (12-04: QQQ's unfilled
+        ladder held SPY's target close 50 s, +$81 at the signal → +$43)."""
+        from trading_agent.same_day_momentum import PLAYBOOK
+        return sorted(spreads, key=lambda s: getattr(s, "playbook", "") != PLAYBOOK)
+
+    def _prepare_close(self, spread) -> None:
+        """Per-position close settings the executor reads."""
+        from trading_agent.same_day_momentum import PLAYBOOK
+        if spread.exit_signal == ExitSignal.PROFIT_TARGET:
+            # Skill 59 §4 (2026-11-06): a mid-judged debit exit ladders
+            # from mid and may give back only so much.
+            spread.close_min_profit = self.position_monitor.debit_close_floor(spread)
+        if getattr(spread, "playbook", "") == PLAYBOOK:
+            wait = float(getattr(self.preset, "same_day_close_wait_s", 0) or 0)
+            spread.close_wait_s = wait if wait > 0 else None
 
     def _total_risk_state(self, monitor_results: Dict, account_balance: float):
         """(open defined risk $, total budget $) for the total-risk cap."""
