@@ -98,3 +98,73 @@ def test_preset_confirm_validation_and_tag():
     assert _coerce_overrides({"same_day_confirm_min": 30.5}) == {}
     assert "confirm 30m" in PRE.to_summary_line()
     assert "confirm" not in replace(PRE, same_day_confirm_min=0).to_summary_line()
+
+
+# ── Minimum confirming move (2026-12-06, research_credit_vol.md §19) ───────
+
+@pytest.mark.parametrize("side, spot, past, want", [
+    ("call", 722.0, 720.0, 2 / 722), ("put", 714.0, 716.0, 2 / 714),
+    ("call", 722.0, 723.0, -1 / 722), ("call", 722.0, None, None), (None, 722.0, 720.0, None),
+])
+def test_recent_move(side, spot, past, want):
+    got = sdm.recent_move(side, spot, past)
+    assert got == (None if want is None else pytest.approx(want))
+
+
+@pytest.mark.parametrize("side, spot, past, min_move, ok", [
+    # 12-04 11:00 SPY put: +0.027 % with the move — confirmed before, not with 0.05 %.
+    ("put", 730.19, 730.39, 0.0, True), ("put", 730.19, 730.39, 0.0005, False),
+    # 12-04 12:30 SPY put: +0.235 %.
+    ("put", 730.56, 732.28, 0.0005, True),
+    ("call", 722.0, 721.638, 0.0005, True),                   # 0.0501 % passes
+    ("call", 722.0, 723.0, 0.0005, False), ("call", 722.0, 722.0, 0.0, False),
+])
+def test_confirmed_with_a_minimum_move(side, spot, past, min_move, ok):
+    assert sdm.confirmed(side, spot, past, min_move) is ok
+
+
+def test_stage_skips_a_confirmation_below_the_minimum(tmp_path, monkeypatch):
+    me = _with_history(_agent(tmp_path, monkeypatch, now=datetime(2026, 11, 24, 11, 5),
+                              preset=replace(PRE, same_day_confirm_min_move_pct=0.0005)),
+                       [["10:30:00", 721.8]])                         # +0.028 % with the call move
+    res, _ = _run(me)
+    assert res["status"] == "skipped" and not me.sent
+    assert "last 30 min +0.028% with the call move since 09:35, below the 0.05% minimum" in res["reason"]
+    row = me.journal_kb.rows[-1]["raw_signal"]
+    assert row["confirmed"] is False and row["confirm_min_move_pct"] == 0.0005
+    assert row["recent_move_pct"] == pytest.approx(0.2 / 722, abs=1e-6)
+
+
+def test_stage_trades_a_confirmation_above_the_minimum(tmp_path, monkeypatch):
+    me = _with_history(_agent(tmp_path, monkeypatch, now=datetime(2026, 11, 24, 11, 5),
+                              preset=replace(PRE, same_day_confirm_min_move_pct=0.0005)),
+                       [["10:30:00", 720.0]])                         # +0.28 %
+    res, _ = _run(me)
+    assert res["execution"]["status"] == "submitted"
+    assert me.journal_kb.rows[-1]["raw_signal"]["confirmed"] is True
+
+
+def test_against_the_move_keeps_the_old_reason(tmp_path, monkeypatch):
+    me = _with_history(_agent(tmp_path, monkeypatch, now=datetime(2026, 11, 24, 11, 5),
+                              preset=replace(PRE, same_day_confirm_min_move_pct=0.0005)),
+                       [["10:30:00", 724.0]])
+    res, _ = _run(me)
+    assert "last 30 min put against the call move since 09:35" in res["reason"]
+
+
+def test_minimum_move_off_when_confirmation_is_off(tmp_path, monkeypatch):
+    me = _with_history(_agent(tmp_path, monkeypatch, now=datetime(2026, 11, 24, 11, 5),
+                              preset=replace(PRE, same_day_confirm_min=0,
+                                             same_day_confirm_min_move_pct=0.0005)),
+                       [["10:30:00", 721.8]])
+    assert _run(me)[0]["execution"]["status"] == "submitted"
+
+
+def test_min_move_validation_and_tag():
+    assert _coerce_overrides({"same_day_confirm_min_move_pct": 0.0005}) == {"same_day_confirm_min_move_pct": 0.0005}
+    for bad in (-0.0001, 0.02, True, "0.0005"):
+        assert _coerce_overrides({"same_day_confirm_min_move_pct": bad}) == {}
+    assert "confirm 30m≥0.05%" in replace(PRE, same_day_confirm_min_move_pct=0.0005).to_summary_line()
+    assert "≥" not in PRE._same_day_tag().split("confirm")[1]
+    assert "confirm" not in replace(PRE, same_day_confirm_min=0,
+                                    same_day_confirm_min_move_pct=0.0005).to_summary_line()

@@ -604,6 +604,11 @@ class PresetConfig:
     # 09:35. Logged 0DTE quotes, 52 trades: +0.22 per $ when they agree,
     # −0.11 when not. 0 = off (the check is still journalled).
     same_day_confirm_min:              int   = 30
+    # Minimum size of that confirming move, as a share of spot (2026-12-06,
+    # research_credit_vol.md §19): below ~0.05 % the sign is noise (12-04
+    # 11:00 SPY read +0.027 % live, −0.048 % in the replay; both 11:00
+    # trades lost). 0 = any move in the right direction.
+    same_day_confirm_min_move_pct:     float = 0.0
     # Seconds per close-ladder rung for same-day positions (2026-12-04): the
     # 15 s default × 4 rungs held SPY's 12-04 target close 50 s behind
     # QQQ's (+$81 at the signal, +$43 filled). 15 = the executor default.
@@ -719,6 +724,8 @@ class PresetConfig:
                 + (f"/{self.same_day_debit_slippage_pct:.0%}" if self.same_day_debit_slippage_pct else "")
                 + (f" min debit {self.same_day_min_debit_pct:.0%}W" if self.same_day_min_debit_pct else "")
                 + (f" confirm {self.same_day_confirm_min}m" if self.same_day_confirm_min else "")
+                + (f"≥{self.same_day_confirm_min_move_pct:.2%}"
+                   if self.same_day_confirm_min and self.same_day_confirm_min_move_pct else "")
                 + (f" close wait {self.same_day_close_wait_s:g}s" if self.same_day_close_wait_s != 15.0 else ""))
 
     def _vol_band_tag(self) -> str:
@@ -1049,6 +1056,11 @@ def _coerce_overrides(overrides: Dict) -> Dict:
     if slip is not None and not (isinstance(slip, (int, float)) and 0 <= float(slip) <= 0.25):
         logger.warning("Invalid same_day_debit_slippage %r — using the default",
                        out.pop("same_day_debit_slippage"))
+    mm = out.get("same_day_confirm_min_move_pct")
+    if mm is not None and not (isinstance(mm, (int, float)) and not isinstance(mm, bool)
+                               and 0 <= float(mm) <= 0.01):
+        logger.warning("Invalid same_day_confirm_min_move_pct %r — using the default",
+                       out.pop("same_day_confirm_min_move_pct"))
     cw = out.get("same_day_close_wait_s")
     if cw is not None and not (isinstance(cw, (int, float)) and not isinstance(cw, bool)
                                and 1 <= float(cw) <= 30):

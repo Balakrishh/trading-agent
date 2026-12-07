@@ -123,11 +123,22 @@ def price_minutes_ago(spots: Sequence[Sequence], now_et: datetime, minutes: int,
     return past[-1] if past else fallback
 
 
-def confirmed(side: Optional[str], spot: float, past: Optional[float]) -> bool:
+def recent_move(side: Optional[str], spot: float, past: Optional[float]) -> Optional[float]:
+    """The move from ``past`` to ``spot`` as a share of spot, signed so
+    that + is in ``side``'s direction; None without a side or price."""
+    if side is None or not past or not spot:
+        return None
+    return (spot - past) / spot * (1.0 if side == "call" else -1.0)
+
+
+def confirmed(side: Optional[str], spot: float, past: Optional[float],
+              min_move: float = 0.0) -> bool:
     """The last ``same_day_confirm_min`` minutes moved the same way as
-    the move since 09:35 (a flat or unknown recent move does not
-    confirm)."""
-    return side is not None and direction(spot, past) == side
+    the move since 09:35, by at least ``min_move`` of spot (a flat or
+    unknown recent move does not confirm). Below ~0.05 % the sign is
+    noise (research_credit_vol.md §19)."""
+    mv = recent_move(side, spot, past)
+    return direction(spot, past) == side and mv is not None and mv > 0 and mv >= min_move
 
 
 def prior_vix_close(today: date,
