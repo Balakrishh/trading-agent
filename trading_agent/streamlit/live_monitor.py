@@ -3114,6 +3114,12 @@ def _custom_inputs(seed: PresetConfig) -> Dict:
                 key="cust_same_day_confirm",
                 help="Enter only when the last N minutes moved the same way as the move "
                      "since 09:35 (research_credit_vol.md §12).")
+            same_day_close_wait = st.number_input(
+                "Close wait per ladder step (s)", 1.0, 30.0,
+                float(getattr(seed, "same_day_close_wait_s", 15.0)), 1.0,
+                key="cust_same_day_close_wait",
+                help="Seconds each close order waits before the next price; same-day "
+                     "exits also run first in the cycle. 15 = the executor default.")
 
         # ── LEAPS sleeve (skill 67 §6) ────────────────────────────────
         st.markdown("**LEAPS sleeve** *(skill 67 §6 — quality stocks and ETFs at 52-week lows)*")
@@ -3447,6 +3453,7 @@ def _custom_inputs(seed: PresetConfig) -> Dict:
         "same_day_debit_slippage_pct":  float(same_day_slip_pct),
         "same_day_min_debit_pct":       float(same_day_min_debit),
         "same_day_confirm_min":         int(same_day_confirm),
+        "same_day_close_wait_s":        float(same_day_close_wait),
         "leaps_sleeve_mode":            "live" if leaps_on else "off",
         "leaps_sleeve_leaps_pct":       float(leaps_pct),
         "leaps_sleeve_spread_pct":      float(leaps_spread_pct),

@@ -583,3 +583,59 @@ def test_total_risk_counts_only_sent_same_day_orders(monkeypatch):
 ])
 def test_entered(result, want):
     assert TradingAgent._entered(result) is want
+
+
+# ── 8. Same-day closes: first in the cycle, short ladder waits (2026-12-04) ─
+
+def test_same_day_exits_run_first_and_keep_the_rest_in_order():
+    a, b, c, d = (_pos(0.0, playbook=p) for p in ("", sdm.PLAYBOOK, "vol_band_put", sdm.PLAYBOOK))
+    for s, tk in zip((a, b, c, d), "ABCD"):
+        s.underlying = tk
+    assert [s.underlying for s in TradingAgent._exit_order([a, b, c, d])] == ["B", "D", "A", "C"]
+    assert TradingAgent._exit_order([]) == []
+
+
+@pytest.mark.parametrize("playbook, signal, wait, want_wait", [
+    (sdm.PLAYBOOK, ExitSignal.PROFIT_TARGET, 5.0, 5.0),
+    (sdm.PLAYBOOK, ExitSignal.STOP_LOSS, 5.0, 5.0),          # stops ladder too
+    (sdm.PLAYBOOK, ExitSignal.STOP_LOSS, 0.0, None),
+    ("", ExitSignal.PROFIT_TARGET, 5.0, None),                # other playbooks keep 15 s
+])
+def test_prepare_close_sets_the_wait_on_same_day_only(playbook, signal, wait, want_wait):
+    me = SimpleNamespace(preset=replace(PRE, same_day_close_wait_s=wait),
+                         position_monitor=SimpleNamespace(debit_close_floor=lambda s: 34.75))
+    pos = _pos(80.0, playbook=playbook)
+    pos.exit_signal = signal
+    TradingAgent._prepare_close(me, pos)
+    assert pos.close_wait_s == want_wait
+    assert pos.close_min_profit == (34.75 if signal == ExitSignal.PROFIT_TARGET else None)
+
+
+def test_executor_waits_the_position_s_close_wait_per_rung():
+    from tests.test_mid_exit_ladder_fit import _closer, _closing
+    e, b = _closer()
+    waits = []
+    e._await_fill = lambda oid, wait_s=None: (waits.append(wait_s), "canceled")[1]
+    s = _closing(102.5)
+    s.close_wait_s = 5.0
+    e._close_spread_mleg(s)
+    assert waits and set(waits) == {5.0}
+    waits.clear()
+    e._close_spread_mleg(_closing(102.5))                     # unset → executor default
+    assert waits and set(waits) == {None}
+
+
+@pytest.mark.parametrize("value, want", [(5, 5.0), (2.5, 2.5), (None, None), (0, None),
+                                         (-1, None), (True, None), ("5", None)])
+def test_close_wait_reads_only_a_positive_number(value, want):
+    from trading_agent.executor import _close_wait
+    assert _close_wait(SimpleNamespace(close_wait_s=value)) == want
+    assert _close_wait(object()) is None
+
+
+def test_close_wait_tag_and_validation():
+    assert "close wait" not in PRE.to_summary_line()
+    assert "close wait 5s" in replace(PRE, same_day_close_wait_s=5.0).to_summary_line()
+    assert _coerce_overrides({"same_day_close_wait_s": 5}) == {"same_day_close_wait_s": 5}
+    for bad in (0, 0.5, 31, True, "5"):
+        assert _coerce_overrides({"same_day_close_wait_s": bad}) == {}

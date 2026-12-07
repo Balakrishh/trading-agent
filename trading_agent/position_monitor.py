@@ -230,6 +230,11 @@ class SpreadPosition:
     # (``PositionMonitor.debit_close_floor``); the executor then ladders
     # mid → that price and holds when nothing fills. None = usual close.
     close_min_profit: Optional[float] = None
+    # Seconds the executor waits on each close order before the next rung
+    # (2026-12-04, skill 72 §4): set by the agent on same-day positions
+    # (``same_day_close_wait_s``) — a 0DTE mark moves 30–40¢ in the 15 s
+    # default × 4 rungs. None = ``executor.CLOSE_FILL_WAIT_S``.
+    close_wait_s: Optional[float] = None
     # Playbook tag from the trade plan (2026-11-09): "vol_band_put" skips
     # the regime-shift exit (the playbook enters in any trend).
     playbook: str = ""
