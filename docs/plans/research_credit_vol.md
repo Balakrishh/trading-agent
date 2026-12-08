@@ -423,3 +423,35 @@ Rolling tail hedge (10Δ ~60 DTE put, bought every 21 sessions, sold 21 later): 
 - A 0.05–0.10 % minimum keeps the total and raises the return per $ (fewer, better trades); above 0.20 % it starts to cut winners. Halves: 0.10 % helps the later half (+0.353 → +0.448) and is flat on the earlier one (+0.426 → +0.410); per ticker it helps QQQ / IWM and is flat on SPY. Small sample (17 days, one regime: the November sell-off and rebound).
 - **The replay matches live trade by trade** (§4 of the script's output): every live same-day trade since the confirmation went live (11-30) has the same outcome in the replay. The gap between the replay's ~82 % wins and live's ~53 % comes from the trades before the confirmation and the dropped 10:00 slot; since 11-30 live is 10 trades, 7 wins, +$190.
 - Recommendation: a minimum recent move of **0.05 %** — just above the live-vs-replay measurement noise, no loss of total in the replay. On the live trades it would have skipped 12-04 11:00 SPY / QQQ (−$147) and 12-03 12:30 IWM (−$14), and 12-02 12:30 SPY (+$33) and 12-03 11:00 IWM (+$32). Re-check 0.05 vs 0.10 % in the 12-21 review.
+
+## 20. Same-day entry timing: day-extreme age, dynamic triggers, denser slots (2026-12-07)
+
+`scripts/research/same_day_entry_timing_study.py` — live rules (SPY / QQQ / IWM, 0.68 % width, min debit 15 %, 30-min confirm ≥ 0.05 %, ±50 % at mid, 15:25 close, natural fills, one per ticker, cap 2) on the intraday chain log, 20 SPY days and 8 QQQ / IWM days.
+
+**Why.** On 12-07 the 11:00 put debits hit +50 % (+$161); both 14:00 put debits lost (SPY −$47 stop, QQQ ≈ −$30 at 15:25). At 14:00 SPY sat 0.09 % above a 13:02 low of 719.13, QQQ 0.19 % above a 13:00 low of 641.42; neither low broke again. Gamma put walls (730 / 650) were already above price; prior-day lows far above.
+
+**1. Age of the day's extreme at entry** (low for a put, high for a call):
+
+| | n | win | per $ | total |
+|---|---|---|---|---|
+| live slots 11:00 / 12:30 / 14:00 | 39 | 82 % | +0.39 | +$2,062 |
+| skip extremes older than 30 min | 26 | 96 % | +0.51 | +$1,829 |
+| skip older than 60 min | 30 | 87 % | +0.43 | +$1,726 |
+| age 0–15 min | 22 | 95 % | +0.50 | |
+| age 31–60 min | 3 | 0 % | −0.38 | (two are 12-07 14:00) |
+| age > 60 min | 11 | 73 % | +0.29 | |
+
+By slot: 11:00 90 % / +0.45 (n 20), 12:30 82 % / +0.34 (11), 14:00 62 % / +0.33 (8).
+
+**2. Dynamic triggers** (enter the first time a condition appears, ~1.8-min snapshots, window to 14:30): from 10:00 a new day extreme with a ≥ 0.25 % move: 31 trades, 39 % win, −0.13 per $; from 10:30: +0.03; from 11:00: +0.07. Best: any snapshot from 10:30 with a ≥ 0.25 % move, 63 %, +0.19 per $. Re-entering after each exit: 90–140 trades at ≈ 0 per $. Triggers fire at the most stretched price (buying the spike) and mostly at the window's opening minute.
+
+**3. Denser fixed grids:** 11:00 / 12:30 only 87 %, +0.41 per $ (halves +0.39 / +0.41); hourly 11–14 +0.19; every 30 min 11–14 +0.14; every 30 min 10:30–14 +0.10 (second half ≈ 0).
+
+**Reading.**
+- Dynamic timing loses to the fixed slots in every variant. No change.
+- Every nearby grid does about half as well as the live one, so the live slot times are partly fit to these 20 days. Expect a live edge nearer +0.15–0.20 per $ than +0.40 (live since 11-30: about +$275 on 14 trades).
+- The 14:00 slot adds little: dropping it keeps the return per $ in both halves.
+- A stale day extreme looks like a warning but rests on 3 trades.
+
+Shipped: journal fields only (`day_extreme`, `day_extreme_age_min`, `day_extreme_dist_pct`; skill 72 §4). Decisions at the 12-21 review (agent_backlog.md §18).
+
