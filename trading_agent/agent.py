@@ -2449,7 +2449,8 @@ class TradingAgent:
                "open_ref": st.open_ref, "spot": round(spot, 2), "side": side,
                "confirm_min": confirm_min, "price_confirm_ago": past, "confirmed": recent_ok,
                "recent_move_pct": None if move is None else round(move, 6),
-               "confirm_min_move_pct": min_move}
+               "confirm_min_move_pct": min_move,
+               **sdm.day_extreme(side, st.spots, now)}
         try:
             from trading_agent import gamma_exposure
             ctx.update(sdm.gamma_wall(gamma_exposure.latest_rows(), tk, side, spot, now.date()))

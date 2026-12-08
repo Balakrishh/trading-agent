@@ -131,6 +131,32 @@ def recent_move(side: Optional[str], spot: float, past: Optional[float]) -> Opti
     return (spot - past) / spot * (1.0 if side == "call" else -1.0)
 
 
+def day_extreme(side: Optional[str], spots: Sequence[Sequence], now_et: datetime) -> Dict:
+    """Record-only (2026-12-07, research_credit_vol.md §20): the day's low
+    (put) or high (call) among the recorded prices up to ``now_et``, the
+    minutes since it was first set, and how far the last recorded price is
+    from it as a share of that price (≥ 0). Empty without a side or prices.
+    An old extreme means the move has stalled, as at 14:00 on 2026-12-07."""
+    if side not in ("call", "put"):
+        return {}
+    rows = []
+    for row in spots or []:
+        try:
+            t, p = dtime.fromisoformat(str(row[0])), float(row[1])
+        except (ValueError, TypeError, IndexError):
+            continue
+        if t <= now_et.time() and p > 0:
+            rows.append((t, p))
+    if not rows:
+        return {}
+    t_ext, ext = (min if side == "put" else max)(rows, key=lambda r: r[1])   # first time set
+    last = rows[-1][1]
+    age = (datetime.combine(now_et.date(), now_et.time())
+           - datetime.combine(now_et.date(), t_ext)).total_seconds() / 60.0
+    return {"day_extreme": round(ext, 2), "day_extreme_age_min": round(age, 1),
+            "day_extreme_dist_pct": round(abs(last - ext) / last, 6)}
+
+
 def confirmed(side: Optional[str], spot: float, past: Optional[float],
               min_move: float = 0.0) -> bool:
     """The last ``same_day_confirm_min`` minutes moved the same way as

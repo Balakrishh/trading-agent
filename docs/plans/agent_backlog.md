@@ -42,6 +42,7 @@ All open items below, grouped by theme and ordered. Older sections keep the hist
 - [ ] **D4 Trailing profit live or not** (§7) — after 2–4 weeks of shadow data.
 - [ ] **D5 Trade repair advisor** (§8).
 - [ ] **D6 Same-day: hold past +50 % while momentum agrees** (§17). Replay study first; decide at the 12-21 review or later. *Parked 2026-12-07.*
+- [ ] **D7 Same-day entry timing: stale-extreme skip, the 14:00 slot, dynamic timing** (§18). Journal fields built 2026-12-07; decide at the 12-21 review.
 
 ### E. Gates that block good trades
 - [ ] **E1 Breadth from the 11 sector SPDRs** (§7) — CAUTION 3 sessions on 4 of 8 tickers with VIX 15. *Checked 2026-10-26 (§13): over the six CAUTION sessions to 10-23 the SPDRs read 36–64 % (45 % vs the watchlist's 43 % on 10-23) and SPY < SMA-50 / VIX term were independent reasons — no change; reopen only if CAUTION rests on breadth alone.*
@@ -347,6 +348,16 @@ From the week's learnings (`docs/plans/journal_learnings.md`, −$760 on 6 close
 - [ ] **17.3 If adopted.** Preset fields (default off): hold-on-momentum flag, floor 0.40, lookback 5 min. Journal peak % and exit reason (`trail_floor` / `momentum_turn`). Tests, plus skills 72 and 17.
 
 **Cautions.** Exits are checked once per cycle at mid. A pullback exit sells into a falling price, so fills can land below the floor (replay at natural). Changing exits before the 12-21 review mixes two rule sets in the ~30-trade sample.
+
+## 18. Same-day entry timing (added 2026-12-07)
+
+**Context.** 12-07: both 14:00 put debits entered just above a day low set ~60 min earlier that held, and lost. Replay (research_credit_vol.md §20): a stale day extreme looks like a warning (3 trades), the 14:00 slot adds little, and dynamic entry triggers lose to the fixed slots in every variant tried.
+
+- [x] **18.1 Journal fields.** `day_extreme`, `day_extreme_age_min`, `day_extreme_dist_pct` on every slot row (skill 72 §4). *Built 2026-12-07 — record-only.*
+- [ ] **18.2 Stale-extreme skip (12-21 review).** Compare skipping when the extreme is older than 30 / 45 / 60 min, on all slots vs only 14:00, using the replay plus the live rows from 18.1. Adopt only if it holds in both halves and the live rows agree.
+- [ ] **18.3 The 14:00 slot (12-21 review).** Drop it, keep it only with a fresh extreme, or keep as is. Replay: 11:00 / 12:30 only +0.41 per $ vs +0.39 with 14:00, steady in both halves.
+- [ ] **18.4 Judge on live, not the replay.** Nearby slot grids do half as well as the live one, so the replay's +0.40 per $ is partly fit. Use live return per $ for the go / cut / pause decision.
+- [ ] **18.5 Dynamic timing (parked).** After ~60+ logged days, test out of sample. Breakout triggers (new day extreme) lose; the candidate is a pullback-then-resume trigger. Re-run `same_day_entry_timing_study.py` first.
 
 ## 6. Full playbook — trade every market condition (plan agreed 2026-10-01; start Friday)
 
