@@ -41,6 +41,8 @@ All open items below, grouped by theme and ordered. Older sections keep the hist
 - [ ] **D3 Wheel puts: stop, roll or accept assignment** (10.4).
 - [ ] **D4 Trailing profit live or not** (§7) — after 2–4 weeks of shadow data.
 - [ ] **D5 Trade repair advisor** (§8).
+- [ ] **D6 Same-day: hold past +50 % while momentum agrees** (§17). Replay study first; decide at the 12-21 review or later. *Parked 2026-12-07.*
+- [ ] **D7 Same-day entry timing: stale-extreme skip, the 14:00 slot, dynamic timing** (§18). Journal fields live 2026-12-11; decide at the 12-21 review.
 
 ### E. Gates that block good trades
 - [ ] **E1 Breadth from the 11 sector SPDRs** (§7) — CAUTION 3 sessions on 4 of 8 tickers with VIX 15. *Checked 2026-10-26 (§13): over the six CAUTION sessions to 10-23 the SPDRs read 36–64 % (45 % vs the watchlist's 43 % on 10-23) and SPY < SMA-50 / VIX term were independent reasons — no change; reopen only if CAUTION rests on breadth alone.*
@@ -325,6 +327,43 @@ From the week's learnings (`docs/plans/journal_learnings.md`, −$760 on 6 close
 - [ ] **16.7 SPY benchmark** in every sleeve review (same holding period).
 
 **Suggested order when picked up:** 16.3 study + 16.1/16.2 journal fields together, 16.5 as a cheap add-on.
+
+## 17. Same-day exits — hold past the target while momentum agrees (added 2026-12-07, parked)
+
+**Idea (operator, 2026-12-07).** At the +50 % target (mid), don't close if the underlying is still moving our way. Hold, and close when profit falls back to a floor (40 % or 50 %) or momentum turns.
+
+**Why it's worth a look.** On 12-07 both put debits closed at 12:34 (SPY +50 %, QQQ +56 %; realized +$84 / +$77). By 12:54 they were at +71 % / +65 % at mid. **But** QQQ dipped to +35 % at 12:44 first, so a 40 % floor would have closed it below what the fixed target got. 0DTE spreads swing ~20 points in 10 minutes.
+
+**Prior evidence.** research_credit_vol.md §13 (`same_day_exit_study.py`, 34 SPY slots, 2026-11-28): fixed +50 % +0.22 per $ (68 % win), trails +0.16 … +0.23, no target +0.28 (44 % win). No change then. That study had no momentum check and no QQQ / IWM data.
+
+**Update 2026-12-11 (research_credit_vol.md §21, 45 trades).** Trailing exits all lose to the fixed +50 % (+0.22 … +0.24 per $ vs +0.30); a stop needing 2–3 snapshots at −50 % changes nothing (only 2 of 9 stops later got back to 0 %). **Holding to 15:25 with no target beats the fixed +50 % in both halves** (+0.36 vs +0.30 per $, +$2,234 vs +$1,841) but has positive days on 12 of 21 vs 18. The 12-21 question is now fixed +50 % vs hold to close, not a trail.
+
+- [ ] **17.1 Replay study.** Extend `same_day_exit_study.py` to SPY / QQQ / IWM under the live rules (cap 2, one per ticker, 15 % min debit, 0.05 % confirm; `walk()` from `same_day_confirm_strength_study.py`). Variants, all keeping the 50 % stop and the 15:25 close:
+  - A. fixed +50 % (live)
+  - B. at +50 % hold if the last N min agree; close at a 40 % floor or when momentum turns
+  - C. same with a 50 % floor
+  - D. hold while momentum agrees; close after giving back 15 / 20 pt from the peak, never below 40 %
+  - E. hold until the last N min move against us
+
+  N = 3 / 5 / 10 min, via `same_day_momentum.price_minutes_ago`. Also report how often "momentum still agrees at +50 %" was followed by a higher close.
+- [ ] **17.2 Adoption bar.** Beat fixed +50 % per $ in both sample halves and on ≥ 2 of 3 tickers, with no worse worst trade. Otherwise keep fixed.
+- [ ] **17.3 If adopted.** Preset fields (default off): hold-on-momentum flag, floor 0.40, lookback 5 min. Journal peak % and exit reason (`trail_floor` / `momentum_turn`). Tests, plus skills 72 and 17.
+
+**Cautions.** Exits are checked once per cycle at mid. A pullback exit sells into a falling price, so fills can land below the floor (replay at natural). Changing exits before the 12-21 review mixes two rule sets in the ~30-trade sample.
+
+## 18. Same-day entry timing (added 2026-12-07)
+
+**Context.** 12-07: both 14:00 put debits entered just above a day low set ~60 min earlier that held, and lost. Replay (research_credit_vol.md §20): a stale day extreme looks like a warning (3 trades), the 14:00 slot adds little, and dynamic entry triggers lose to the fixed slots in every variant tried.
+
+- [x] **18.1 Journal fields.** `day_extreme`, `day_extreme_age_min`, `day_extreme_dist_pct` on every slot row (skill 72 §4). *Built 2026-12-07, live 2026-12-11 — record-only.*
+- [ ] **18.2 Stale-extreme skip (12-21 review).** Compare skipping when the extreme is older than 30 / 45 / 60 min, on all slots vs only 14:00, using the replay plus the live rows from 18.1. Adopt only if it holds in both halves and the live rows agree.
+- [ ] **18.3 The 14:00 slot (12-21 review).** Drop it, keep it only with a fresh extreme, or keep as is. Replay: 11:00 / 12:30 only +0.41 per $ vs +0.39 with 14:00, steady in both halves.
+- [ ] **18.4 Judge on live, not the replay.** Nearby slot grids do half as well as the live one, so the replay's +0.40 per $ is partly fit. Use live return per $ for the go / cut / pause decision.
+- [ ] **18.6 Wall between entry and short strike (12-21 review).** Skip a slot when the recorded call wall (call) / put wall (put) lies between spot and the short strike. Example: 12-09 SPY 725/730 call with the call wall at $725, −$129. Replaces the old "wall < ~$2 ahead" idea (skill 72 §4).
+- [ ] **18.7 VWAP alignment (12-21 review).** `session_vwap` / `vwap_aligned` and `twap_aligned` journal fields live 2026-12-11. Replay (TWAP only): +0.33 vs +0.30 per $, skips 4 of 45.
+- [ ] **18.8 SPY and QQQ as one bet.** With cap 2, both slots usually go to SPY + QQQ in the same direction; every losing day since 12-07 lost on both. Compare cap 2 vs one of SPY / QQQ + IWM vs a half-size second position.
+- [ ] **18.9 Parked from the 12-11 outside review:** gamma-regime width / target (almost no long-gamma days yet), scaling out in tranches (needs ≥ 2 contracts), stop debounce (no gain), minimum move since 09:35 (no gain), opening-range gate (no effect, §16).
+- [ ] **18.5 Dynamic timing (parked).** After ~60+ logged days, test out of sample. Breakout triggers (new day extreme) lose; the candidate is a pullback-then-resume trigger. Re-run `same_day_entry_timing_study.py` first.
 
 ## 6. Full playbook — trade every market condition (plan agreed 2026-10-01; start Friday)
 

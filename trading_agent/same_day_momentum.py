@@ -131,6 +131,76 @@ def recent_move(side: Optional[str], spot: float, past: Optional[float]) -> Opti
     return (spot - past) / spot * (1.0 if side == "call" else -1.0)
 
 
+def day_extreme(side: Optional[str], spots: Sequence[Sequence], now_et: datetime) -> Dict:
+    """Record-only (2026-12-07, research_credit_vol.md §20): the day's low
+    (put) or high (call) among the recorded prices up to ``now_et``, the
+    minutes since it was first set, and how far the last recorded price is
+    from it as a share of that price (≥ 0). Empty without a side or prices.
+    An old extreme means the move has stalled, as at 14:00 on 2026-12-07."""
+    if side not in ("call", "put"):
+        return {}
+    rows = []
+    for row in spots or []:
+        try:
+            t, p = dtime.fromisoformat(str(row[0])), float(row[1])
+        except (ValueError, TypeError, IndexError):
+            continue
+        if t <= now_et.time() and p > 0:
+            rows.append((t, p))
+    if not rows:
+        return {}
+    t_ext, ext = (min if side == "put" else max)(rows, key=lambda r: r[1])   # first time set
+    last = rows[-1][1]
+    age = (datetime.combine(now_et.date(), now_et.time())
+           - datetime.combine(now_et.date(), t_ext)).total_seconds() / 60.0
+    return {"day_extreme": round(ext, 2), "day_extreme_age_min": round(age, 1),
+            "day_extreme_dist_pct": round(abs(last - ext) / last, 6)}
+
+
+def _aligned(side: Optional[str], spot: float, level: Optional[float]) -> Optional[bool]:
+    """True when ``spot`` is on the trade's side of ``level`` (above for a
+    call, below for a put); None without a side, price or level."""
+    if side not in ("call", "put") or not spot or not level:
+        return None
+    return spot > level if side == "call" else spot < level
+
+
+def average_levels(side: Optional[str], spot: float, spots: Sequence[Sequence],
+                   bars=None, day: Optional[date] = None) -> Dict:
+    """Record-only (2026-12-11, research_credit_vol.md §21): the
+    time-weighted average of the recorded prices since 09:35
+    (``twap_since_ref`` — what the replay tested) and the session VWAP from
+    intraday bars (``session_vwap``: Σ typical price × volume / Σ volume over
+    today's bars from 09:30 ET; None without bars or volume), each with
+    whether ``spot`` is on the trade's side of it."""
+    prices = []
+    for row in spots or []:
+        try:
+            p = float(row[1])
+        except (ValueError, TypeError, IndexError):
+            continue
+        if p > 0:
+            prices.append(p)
+    twap = sum(prices) / len(prices) if prices else None
+    vwap = None
+    try:
+        if bars is not None and len(bars) and day is not None:
+            from zoneinfo import ZoneInfo
+            et = bars.index.tz_convert(ZoneInfo("America/New_York"))
+            keep = (et.date == day) & (et.time >= dtime(9, 30)) & (et.time < dtime(16, 0))
+            b = bars[keep]
+            vol = float(b["Volume"].sum())
+            if vol > 0:
+                typ = (b["High"] + b["Low"] + b["Close"]) / 3.0
+                vwap = float((typ * b["Volume"]).sum()) / vol
+    except (AttributeError, KeyError, TypeError, ValueError):
+        vwap = None
+    return {"twap_since_ref": None if twap is None else round(twap, 2),
+            "twap_aligned": _aligned(side, spot, twap),
+            "session_vwap": None if vwap is None else round(vwap, 2),
+            "vwap_aligned": _aligned(side, spot, vwap)}
+
+
 def confirmed(side: Optional[str], spot: float, past: Optional[float],
               min_move: float = 0.0) -> bool:
     """The last ``same_day_confirm_min`` minutes moved the same way as

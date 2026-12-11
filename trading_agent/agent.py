@@ -2449,7 +2449,15 @@ class TradingAgent:
                "open_ref": st.open_ref, "spot": round(spot, 2), "side": side,
                "confirm_min": confirm_min, "price_confirm_ago": past, "confirmed": recent_ok,
                "recent_move_pct": None if move is None else round(move, 6),
-               "confirm_min_move_pct": min_move}
+               "confirm_min_move_pct": min_move,
+               **sdm.day_extreme(side, st.spots, now)}
+        bars = None
+        try:
+            fetch = getattr(self.data_provider, "fetch_intraday_bars", None)
+            bars = fetch(tk, "5m", lookback_days=1) if fetch else None
+        except Exception as exc:  # noqa: BLE001, skill-34-exempt — record-only field; the slot trades without it
+            logger.warning("[%s] same-day: intraday bars for VWAP unavailable: %s", tk, exc)
+        ctx.update(sdm.average_levels(side, spot, st.spots, bars, now.date()))
         try:
             from trading_agent import gamma_exposure
             ctx.update(sdm.gamma_wall(gamma_exposure.latest_rows(), tk, side, spot, now.date()))
