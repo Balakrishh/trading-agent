@@ -116,4 +116,4 @@ def due(kind: str, now_et: datetime, sentinel_dir: Path = SENTINEL_DIR) -> Optio
 
 ---
 
-*Last verified against repo HEAD on 2026-11-24.*
+*Last verified against repo HEAD on 2026-12-11.*

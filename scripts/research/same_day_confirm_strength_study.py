@@ -152,7 +152,8 @@ def main():
     args = ap.parse_args()
     r.FRAC = args.frac
     slots = [s for tk in TICKERS for fp in r.day_files(tk) for s in day_slots(tk, fp)]
-    print(f"slots {len(slots)} ({', '.join(f'{tk} {sum(s['tk'] == tk for s in slots)}' for tk in TICKERS)}), "
+    counts = ", ".join(f"{tk} {sum(s['tk'] == tk for s in slots)}" for tk in TICKERS)
+    print(f"slots {len(slots)} ({counts}), "
           f"fills {'natural' if args.frac == 1 else f'{args.frac:g} of the way to natural'}")
 
     print("\n1. Every slot on its own (no cap, no one-per-ticker), by recent move (+ = agrees):")

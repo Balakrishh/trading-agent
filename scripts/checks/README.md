@@ -42,7 +42,19 @@ runnable individually during local iteration.
 
 ## Running locally
 
-From the repo root:
+**Before every push**, run every CI step in CI's order (stops at the first failure):
+
+```bash
+scripts/checks/run_ci_local.sh             # invariants → SDD checks → pytest → smoke checks
+scripts/checks/run_ci_local.sh --quick     # invariants + SDD checks only
+PYTHON=myenv/bin/python scripts/checks/run_ci_local.sh
+```
+
+The SDD job gates CI's test job: while an SDD check fails, CI skips `pytest` entirely
+(that hid the tests from 2026-10-21 to 2026-12-11). Keep `run_ci_local.sh` in step
+with `.github/workflows/ci.yml`.
+
+Individual checks, from the repo root:
 
 ```bash
 python3 scripts/checks/scan_invariant_check.py
@@ -53,11 +65,6 @@ python3 scripts/checks/scan_skill_freshness.py
 python3 scripts/checks/check_skill_updates_for_diff.py --ref origin/main
 ```
 
-Or all of them at once:
-
-```bash
-for f in scripts/checks/*.py; do python3 "$f" || { echo "FAIL: $f"; exit 1; }; done
-```
 
 ## When a check fails
 
@@ -65,5 +72,7 @@ for f in scripts/checks/*.py; do python3 "$f" || { echo "FAIL: $f"; exit 1; }; d
 |---|---|
 | `scan_invariant_check` | Someone added a scoring helper outside `chain_scanner` / `decision_engine`, or the C/W floor formula moved on one side without the other, or the literal `decide(` call was deleted from `streamlit/backtest_ui.py`. Grep for `cw_floor` and `_score_candidate` to find the drift. |
 | `run_scan_diagnostics_check` | `ChainScanner.scan()` and `decision_engine.decide()` disagree on strike picks or credit. Usually means a shadow scorer crept back into the live path. |
+| `scan_skill_quotes_match` | A skill's §3 block no longer starts with a line that appears verbatim in the cited file — usually a changed signature. Copy the current first line(s) from the source into the skill. |
+| `build_traceability` (CI step) | `docs/traceability.md` differs from what the script generates — run it and commit the file. |
 | `scan_skill_freshness` | A source file changed after the footer date of a skill that cites it. Re-check that skill's §3/§4 and re-stamp its footer with `TZ=UTC date -I` (the check compares against the UTC commit date, so a local-time stamp late in the evening can fall a day short). |
 | `run_journal_split_check` | `JournalKB.run_mode` resolution broke — either `signals_live.jsonl` or `signals_backtest.jsonl` isn't being written, or the legacy `signals.jsonl` is being recreated. |

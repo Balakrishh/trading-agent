@@ -112,4 +112,4 @@ Wraps the body in `<pre>{html_escape(body)}</pre>` so Telegram renders it monosp
 
 ---
 
-*Last verified against repo HEAD on 2026-10-16.*
+*Last verified against repo HEAD on 2026-12-11.*

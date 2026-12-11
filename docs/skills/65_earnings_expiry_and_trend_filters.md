@@ -153,11 +153,12 @@ class TrendEvaluation:
 ```
 
 ```python
-# trading_agent/agent.py:2756-2761
-            block = (market_state.gate_failure(
-                         self._market_state, plan.strategy_name,
-                         [l.option_type for l in plan.legs if l.action == "sell"])
+# trading_agent/agent.py:3400-3406
+            block = (self._market_gate_block(plan, analysis)
                      or self._ladder_block(ticker, plan.expiration)
+                     or self._stop_cooldown_block(ticker, plan)
+                     or self._direction_risk_block(ticker, plan, balance)
+                     or self._macro_vol_block(ticker, plan)
                      or self._trend_filter_block(ticker, plan, analysis)
                      or self._entry_confirmation_block(ticker, plan))
 ```
@@ -231,4 +232,4 @@ if strategy_name in (CALL_DEBIT_STRATEGY, PUT_DEBIT_STRATEGY):
 
 ---
 
-*Last verified against repo HEAD on 2026-11-06.*
+*Last verified against repo HEAD on 2026-12-11.*

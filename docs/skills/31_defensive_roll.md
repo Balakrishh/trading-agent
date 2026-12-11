@@ -151,4 +151,4 @@ if (spread.exit_signal == ExitSignal.STRIKE_PROXIMITY
 
 ---
 
-*Last verified against repo HEAD on 2026-11-09.*
+*Last verified against repo HEAD on 2026-12-11.*

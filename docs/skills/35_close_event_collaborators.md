@@ -143,4 +143,4 @@ class CloseJournalWriter:
 
 ---
 
-*Last verified against repo HEAD on 2026-11-24.*
+*Last verified against repo HEAD on 2026-12-11.*

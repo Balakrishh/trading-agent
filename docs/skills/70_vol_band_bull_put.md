@@ -161,4 +161,4 @@ Preset fields (Strategy-Profile block "Vol-band bull put"): `vol_band_put_enable
 
 ---
 
-*Last verified against repo HEAD on 2026-11-15.*
+*Last verified against repo HEAD on 2026-12-11.*

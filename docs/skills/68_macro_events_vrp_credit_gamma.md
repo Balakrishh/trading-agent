@@ -45,7 +45,9 @@ Dealer gamma  GEX_c = Γ × OI × 100 × S² × 0.01      (+ calls, − puts; $ 
 
 ```python
 # trading_agent/macro_vol_gates.py:56-83
-def pending_events(today, expiration, now_et, kinds=mc.KINDS, events=None):
+def pending_events(today: date, expiration: date, now_et: datetime,
+                   kinds: Iterable[str] = mc.KINDS,
+                   events: Optional[List[mc.MacroEvent]] = None) -> List[mc.MacroEvent]:
     out = []
     for e in mc.events_between(today, expiration, events, kinds):
         if e.day == today and now_et.time() >= e.release_et:
@@ -70,7 +72,8 @@ def macro_event_failure(ticker, strategy, expiration, now_et, kinds, max_dte, ev
 
 ```python
 # trading_agent/macro_vol_gates.py:139-147
-def vrp_failure(strategy, iv, rv, min_ratio):
+def vrp_failure(strategy: str, iv: Optional[float], rv: Optional[float],
+                min_ratio: float) -> Optional[str]:
     if not is_short_premium(strategy) or min_ratio <= 0:
         return None
     ratio = iv_rv_ratio(iv, rv)
@@ -165,4 +168,4 @@ Timer: `trading-agent-gamma.timer`, 16:05 ET weekdays → `trade_journal/gamma_e
 
 ---
 
-*Last verified against repo HEAD on 2026-11-01.*
+*Last verified against repo HEAD on 2026-12-11.*

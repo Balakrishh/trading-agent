@@ -48,12 +48,13 @@ Follow these unless the user explicitly tells you otherwise. They aren't CI-enfo
 Before declaring "done," verify:
 
 - [ ] The skill file(s) under `docs/skills/` documenting the affected concept have been updated. §3 (Reference Python) reflects the new code; §4 (Edge Cases) covers any new failure modes.
-- [ ] The "Last verified against repo HEAD on YYYY-MM-DD" footer of every touched skill has been re-stamped to today's date (use `date -I`).
+- [ ] The "Last verified against repo HEAD on YYYY-MM-DD" footer of every touched skill has been re-stamped to today's date (use `TZ=UTC date -I` — the freshness check compares UTC commit dates). This includes every skill `scan_skill_freshness.py` names, even when the commit to its cited file was for another feature.
 - [ ] If you added a `PresetConfig` field: defaulted, surfaced in `to_summary_line()`, exposed in the Streamlit Strategy-Profile panel (`live_monitor.py:849+`), threaded through `agent.py:169-204`.
 - [ ] If you touched the C/W floor: all three of `chain_scanner.py`, `risk_manager.py`, `executor.py` carry the same formula.
 - [ ] Unit tests cover every edge case listed in §4 of the relevant skill.
-- [ ] `pytest tests/` passes locally.
-- [ ] `python scripts/checks/scan_invariant_check.py` exits 0.
+- [ ] `scripts/checks/run_ci_local.sh` passes — every CI step in CI's order: the invariant scan, the SDD checks (`scan_skill_quotes_match.py`, `scan_skill_freshness.py`, traceability, dry-run isolation), `pytest tests/`, and the smoke checks. `pytest` plus the invariant scan alone is **not** enough: the SDD checks gate CI's test job, and a red SDD check silently stopped CI from running the tests from 2026-10-21 to 2026-12-11.
+- [ ] `docs/traceability.md` regenerated (`scripts/checks/build_traceability.py`) after the final commit and committed if it changed.
+- [ ] New code is valid on Python 3.11 (CI's floor): no PEP 701 f-strings.
 - [ ] `PROJECT_MANIFEST.md` updated if the cross-LLM handoff prompt changed.
 
 If any box is unchecked, the change is incomplete — even if the user has not explicitly asked for it.
@@ -90,4 +91,4 @@ If the user reaffirms the request after the explanation, proceed — but documen
 
 ---
 
-*Last updated: 2026-05-06 against repo HEAD.*
+*Last updated: 2026-12-11 against repo HEAD.*

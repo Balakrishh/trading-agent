@@ -104,4 +104,4 @@ The CLI always prints the proposal diff first, then runs the gate. If the operat
 
 ---
 
-*Last verified against repo HEAD on 2026-11-28.*
+*Last verified against repo HEAD on 2026-12-11.*

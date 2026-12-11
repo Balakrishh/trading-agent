@@ -104,4 +104,4 @@ if underlying_bid_ask is not None:
 
 ---
 
-*Last verified against repo HEAD on 2026-10-05.*
+*Last verified against repo HEAD on 2026-12-11.*

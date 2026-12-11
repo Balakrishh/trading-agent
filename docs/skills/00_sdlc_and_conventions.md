@@ -109,7 +109,7 @@ For any non-trivial feature:
 2. **Integration test** in `tests/test_agent_integration.py` if the feature changes a cycle outcome.
 3. **Verification harness** in `scripts/checks/` if the feature establishes a new invariant.
 
-CI runs `pytest tests/` plus everything in `scripts/checks/`. The checks directory is for things `pytest` can't easily express (AST scans, journal-shape assertions, live-vs-backtest parity diffs).
+CI (`.github/workflows/ci.yml`) runs the invariant scan and the SDD checks (`scan_skill_quotes_match.py`, `scan_skill_freshness.py`, `build_traceability.py` + `git diff --exit-code`, `scan_dryrun_isolation.py`) first, then `pytest tests/` on Python 3.11 / 3.12 / 3.14 and two smoke checks — the test job runs only when the first two jobs pass. `scripts/checks/run_ci_local.sh` runs the same steps in the same order; run it before every push. The checks directory is for things `pytest` can't easily express (AST scans, journal-shape assertions, live-vs-backtest parity diffs).
 
 ### Step 6 — Run the architectural invariant scan
 
@@ -125,7 +125,7 @@ This is the canary for cross-module drift. If it fails, you've broken one of the
 
 - Add a row to `docs/skills/README.md` for the new skill.
 - If the feature changes the cross-LLM handoff prompt, edit `PROJECT_MANIFEST.md`.
-- Re-stamp the `*Last verified against repo HEAD on YYYY-MM-DD.*` footer of any skill you touched.
+- Re-stamp the `*Last verified against repo HEAD on YYYY-MM-DD.*` footer (`TZ=UTC date -I`) of any skill you touched and of every skill `scan_skill_freshness.py` names, after re-checking its §3 / §4.
 
 ## 4. Architectural Invariants (CI-enforced)
 
@@ -315,4 +315,4 @@ External documents:
 
 ---
 
-*Last verified against repo HEAD on 2026-11-24.*
+*Last verified against repo HEAD on 2026-12-11.*

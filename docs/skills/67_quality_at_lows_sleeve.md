@@ -142,7 +142,8 @@ def get_estimates(ticker, *, spot=None, path=None, max_age_hours=CACHE_MAX_AGE_H
 
 ```python
 # trading_agent/quality_lows.py
-def stage(pf, quality_ok, cause, cfg=DEFAULT_CONFIG) -> str:
+def stage(pf: Optional[Dict[str, Any]], quality_ok: bool, cause: str,
+          cfg: QualityLowsConfig = DEFAULT_CONFIG) -> str:
     if pf is None:
         return "excluded"
     near = pf["base_range_pos"] <= cfg.base_max_range_pos and pf["range_pos"] <= cfg.max_range_pos
@@ -164,7 +165,9 @@ def stage(pf, quality_ok, cause, cfg=DEFAULT_CONFIG) -> str:
 
 ```python
 # trading_agent/quality_lows.py
-def price_fixed_width_spread(calls, spot, cfg):   # long Δ 0.55, short ≈ long + 10 % of spot
+def price_fixed_width_spread(calls: List[Dict[str, Any]], spot: float,
+                             cfg: QualityLowsConfig = DEFAULT_CONFIG) -> Optional[Dict[str, Any]]:
+    # long Δ 0.55, short ≈ long + 10 % of spot
 def price_shares(pf, equity, cfg):                # 7.5 % notional, cut to 1.5 % loss at the stop
 def _sized(cost, equity, cfg):                    # size_contracts at 2 % + *_alt at 5 %
 def affordable_structure(choice, quotes, key="fits"):   # key="fits_alt" → affordable_alt
@@ -332,4 +335,4 @@ Tests: `tests/test_leaps_sleeve.py`.
 
 ---
 
-*Last verified against repo HEAD on 2026-11-28.*
+*Last verified against repo HEAD on 2026-12-11.*
