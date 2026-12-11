@@ -68,3 +68,74 @@ def test_skipped_slots_journal_it_too(tmp_path, monkeypatch):
     assert res["status"] == "skipped"
     row = me.journal_kb.rows[-1]["raw_signal"]
     assert row["day_extreme"] == 724.0 and row["day_extreme_age_min"] == 35.0
+
+
+# ── TWAP / session VWAP (2026-12-11, research_credit_vol.md §21) ──────────
+
+import pandas as pd  # noqa: E402
+
+
+def _bars(rows):
+    """rows: (UTC timestamp, high, low, close, volume)."""
+    idx = pd.to_datetime([r[0] for r in rows], utc=True)
+    return pd.DataFrame({"Open": [r[3] for r in rows], "High": [r[1] for r in rows],
+                         "Low": [r[2] for r in rows], "Close": [r[3] for r in rows],
+                         "Volume": [r[4] for r in rows]}, index=idx)
+
+
+def test_vwap_uses_todays_regular_session_bars_only():
+    bars = _bars([("2026-12-10 20:55", 700, 700, 700, 9e9),     # yesterday 15:55 ET
+                  ("2026-12-11 14:25", 800, 800, 800, 9e9),     # 09:25 ET pre-market
+                  ("2026-12-11 14:30", 711, 709, 710, 100),     # typical 710
+                  ("2026-12-11 14:35", 713, 711, 712, 300)])    # typical 712
+    got = sdm.average_levels("call", 711.5, [["09:35:00", 709.0], ["10:00:00", 711.0]],
+                             bars, datetime(2026, 12, 11).date())
+    assert got["session_vwap"] == pytest.approx(711.5)
+    assert got["vwap_aligned"] is False                        # equal is not above
+    assert got["twap_since_ref"] == 710.0 and got["twap_aligned"] is True
+
+
+def test_put_side_alignment():
+    got = sdm.average_levels("put", 705.0, [["09:35:00", 708.0], ["10:00:00", 706.0]])
+    assert got["twap_since_ref"] == 707.0 and got["twap_aligned"] is True
+    assert got["session_vwap"] is None and got["vwap_aligned"] is None
+
+
+@pytest.mark.parametrize("bars", [None, pd.DataFrame(), "garbage",
+                                  _bars([("2026-12-11 15:00", 711, 709, 710, 0)])])
+def test_vwap_none_without_usable_bars(bars):
+    got = sdm.average_levels("call", 711.0, [["09:35:00", 709.0]], bars,
+                             datetime(2026, 12, 11).date())
+    assert got["session_vwap"] is None and got["vwap_aligned"] is None
+    assert got["twap_since_ref"] == 709.0
+
+
+def test_no_side_or_prices():
+    got = sdm.average_levels(None, 711.0, [])
+    assert got == {"twap_since_ref": None, "twap_aligned": None,
+                   "session_vwap": None, "vwap_aligned": None}
+
+
+def test_stage_journals_vwap_from_the_provider(tmp_path, monkeypatch):
+    me = _with_history(_agent(tmp_path, monkeypatch, now=datetime(2026, 11, 24, 11, 5)),
+                       [["10:30:00", 720.0]])
+    me.data_provider.fetch_intraday_bars = lambda tk, iv, lookback_days=None: _bars(
+        [("2026-11-24 14:30", 721, 719, 720, 100)])
+    res, _ = _run(me)
+    assert res["execution"]["status"] == "submitted"
+    row = me.journal_kb.rows[-1]["raw_signal"]
+    assert row["session_vwap"] == 720.0 and row["vwap_aligned"] is True     # spot 722, call
+    assert row["twap_aligned"] is True
+
+
+def test_stage_trades_when_the_bars_fetch_fails(tmp_path, monkeypatch):
+    me = _with_history(_agent(tmp_path, monkeypatch, now=datetime(2026, 11, 24, 11, 5)),
+                       [["10:30:00", 720.0]])
+
+    def boom(*a, **k):
+        raise RuntimeError("pricehistory down")
+    me.data_provider.fetch_intraday_bars = boom
+    res, _ = _run(me)
+    assert res["execution"]["status"] == "submitted"
+    row = me.journal_kb.rows[-1]["raw_signal"]
+    assert row["session_vwap"] is None and row["twap_since_ref"] is not None
