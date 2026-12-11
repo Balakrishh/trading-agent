@@ -1,10 +1,12 @@
 name: CI
 
 on:
+  # main holds one merge per month; monthly/YYYY-MM is the branch the Pi
+  # runs between merges (CONTRIBUTING §1a). Both get full CI on every push.
   push:
-    branches: [main, master]
+    branches: [main, master, "monthly/**"]
   pull_request:
-    branches: [main, master]
+    branches: [main, master, "monthly/**"]
 
 # Explicit token permissions. Without this, GitHub's default-restricted
 # token policy (enabled at the org level for many GitHub Cloud accounts

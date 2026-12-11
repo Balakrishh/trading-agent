@@ -142,6 +142,28 @@ This scan exists because the failure modes it catches are silent and expensive. 
 - Re-stamp the `*Last verified against repo HEAD on YYYY-MM-DD.*` footer of every skill you touched, and of every skill `scan_skill_freshness.py` names, with `TZ=UTC date -I`.
 - After the final commit, run `python scripts/checks/build_traceability.py` and commit `docs/traceability.md` if it changed.
 
+## 1a. Branches and monthly releases (from 2026-12-11)
+
+| Branch | Where | What it is |
+|---|---|---|
+| `main` | GitHub | One `--no-ff` merge per month — the release record. Never committed to directly. |
+| `monthly/YYYY-MM` | Live repo on the Pi (`~/Documents/trading-agent`), pushed to GitHub | What the agent runs. Every deploy during the month lands here. CI runs on every push. |
+| `dev/YYYY-MM` | Dev worktree (`~/Documents/trading-agent-dev`), local only | Where changes are built and tested. A larger experiment may branch off it. |
+
+Git cannot check out one branch in two worktrees, hence the separate `dev/` branch.
+
+**Each change (deploy):** commit on `dev/YYYY-MM` → `scripts/checks/run_ci_local.sh` → in the live repo, `git merge --no-ff dev/YYYY-MM` into `monthly/YYYY-MM` → restart the agent if code changed → credential scan of `git diff origin/monthly/YYYY-MM..HEAD` → `git push origin monthly/YYYY-MM` → confirm the CI run is green.
+
+**Monthly release** (first weekend after month end, market closed):
+
+1. Live repo, on `monthly/YYYY-MM`: `scripts/checks/run_ci_local.sh` passes and the branch's latest CI run is green.
+2. `git switch main && git merge --no-ff monthly/YYYY-MM -m "Release YYYY-MM"` → `git push origin main` → confirm CI on `main` is green.
+3. Start the next month from `main`: in the live repo `git switch -c monthly/<next>`, in the dev worktree `git switch -c dev/<next> monthly/<next>`; push the new monthly branch.
+4. Restart the agent only if the files differ from what it was running (they don't, when the release merge is a no-op on content).
+5. Delete the old `monthly/` and `dev/` branches locally and on GitHub once `main` has them.
+
+A fix needed on `main` before month end goes through the monthly branch like any other change; an early release is the same steps on any weekend.
+
 ---
 
 ## 2. CI-enforced architectural invariants
