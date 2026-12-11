@@ -305,6 +305,12 @@ self.risk_manager = RiskManager(
 
 - **Vol-band bull put fields (2026-11-09, skill 70).** `vol_band_put_enabled` (False), `vol_band_put_tickers` (SPY, QQQ, IWM; a `_TUPLE_FIELDS` member), `vol_band_put_min_rank` / `_max_rank` (50 / 80; an inverted or out-of-range band is warned and dropped in `_coerce_overrides`), `vol_band_put_dte` (21), `vol_band_put_short_delta` (0.25), `vol_band_put_width_pct` (0.02), `vol_band_put_min_cw` (0.10), `credit_strike_proximity_exit` (True, threaded to `PositionMonitor`). Summary tokens via `_vol_band_tag()`: `VolBandPut … C/W≥0.1`, `Credit prox exit off`.
 
+- **Vol-band put follow-ups (2026-11-12 / 11-15, skill 70).** `vol_band_put_in_caution` (False; lets a vol-band put through the CAUTION gate on a ticker above its SMA-200), `vol_band_put_profit_target_pct` (None = the preset's profit target; the paper preset uses 0.30).
+
+- **Same-day momentum fields (2026-11-24 → 2026-12-06, skill 72).** 20 `same_day_*` fields, all defaulted so the playbook is off (`same_day_mode` "off"; only "off" / "live"). `same_day_entry_times_et` and `same_day_tickers` are `_TUPLE_FIELDS` members. Defaults, ranges and summary tokens are listed in skill 72 §3; the hot-reload rule is the same as every other field (read next cycle).
+
+- **LEAPS sleeve fields (2026-11-28, skill 67 §6).** `leaps_sleeve_mode` ("off"), `leaps_sleeve_leaps_pct` (0.10), `leaps_sleeve_spread_pct` (0.05), `leaps_sleeve_max_positions` (2), `leaps_sleeve_max_total_pct` (0.20).
+
 ## 5. Cross-References
 
 - [03 Credit/Width floor](03_credit_to_width_floor.md) — the `min_credit_ratio` knob in static mode; `edge_buffer` in adaptive mode.
@@ -314,4 +320,4 @@ self.risk_manager = RiskManager(
 
 ---
 
-*Last verified against repo HEAD on 2026-11-09.*
+*Last verified against repo HEAD on 2026-12-11.*

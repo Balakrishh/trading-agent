@@ -95,7 +95,11 @@ from trading_agent.position_caps import compute_position_cap_dedup_set
 
 ```python
 # trading_agent/position_caps.py
-RISK_GROUPS = {"rates": {...}, "gold": {...}, "us_equity": {...}}
+RISK_GROUPS: Dict[str, frozenset] = {
+    "rates": frozenset({"TLT", "IEF", "TLH", "XLU"}),
+    "gold": frozenset({"GLD", "IAU", "GDX", "GDXJ", "SLV"}),
+    "us_equity": frozenset({"SPY", "QQQ", "DIA", "IWM", "XLK", "SMH"}),
+}
 def risk_group_for(ticker) -> Optional[str]
 def direction_exposure(monitor_results) -> Dict[str, float]        # "book:bear", "group:rates:bear", …
 def add_exposure(exposure, ticker, strategy, dollars) -> None
@@ -156,4 +160,4 @@ Preset fields: `max_group_direction_risk_pct` 0.03, `max_book_direction_risk_pct
 
 ---
 
-*Last verified against repo HEAD on 2026-12-03.*
+*Last verified against repo HEAD on 2026-12-11.*

@@ -115,4 +115,4 @@ spreads.extend(inferred)
 
 ---
 
-*Last verified against repo HEAD on 2026-11-28.*
+*Last verified against repo HEAD on 2026-12-11.*
