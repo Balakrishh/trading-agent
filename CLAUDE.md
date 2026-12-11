@@ -72,6 +72,12 @@ Ask yourself:
 
 ---
 
+## Branches (from 2026-12-11)
+
+The Pi runs `monthly/YYYY-MM`; build on `dev/YYYY-MM` in the dev worktree and merge it into the monthly branch to deploy. `main` gets one merge per month. Never commit to `main` directly. Details: [`CONTRIBUTING.md`](CONTRIBUTING.md) §1a.
+
+---
+
 ## What to do when an instruction conflicts with these rules
 
 If the user asks for something that would violate a hard rule (e.g. "just inline the floor formula in `risk_manager.py`, don't worry about the other two files"), **push back explicitly** before complying. Cite the invariant. Offer the compliant alternative.
