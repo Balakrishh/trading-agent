@@ -49,7 +49,12 @@ Tick every box, or write "N/A — <reason>". This is the highest-signal section.
 - [ ] New verification harness added to `scripts/checks/` if this PR establishes a new invariant.
 
 ```text
-# Paste the green test output here, or link to the CI run:
+# Paste the green output here, or link to the CI run:
+$ scripts/checks/run_ci_local.sh
+...
+All CI steps passed.
+
+# or, step by step:
 $ pytest tests/
 ...
 

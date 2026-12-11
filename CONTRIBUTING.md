@@ -85,7 +85,15 @@ For any non-trivial feature:
 2. **Integration test** in `tests/test_agent_integration.py` if the change can alter a cycle's outcome.
 3. **Verification harness** in `scripts/checks/` if the feature establishes a new invariant.
 
-Run locally:
+Run locally — before **every** push, run what CI runs, in CI's order:
+
+```bash
+scripts/checks/run_ci_local.sh                         # all CI steps; stops at the first failure
+scripts/checks/run_ci_local.sh --quick                 # static gates only (invariants + SDD), seconds
+PYTHON=myenv/bin/python scripts/checks/run_ci_local.sh # with a specific interpreter
+```
+
+Individual steps, for iterating on one failure:
 
 ```bash
 pytest tests/                                          # full suite
@@ -94,6 +102,8 @@ pytest tests/test_<module>.py -v                       # focused
 python scripts/checks/scan_invariant_check.py          # AST-level invariants
 python scripts/checks/scan_skill_freshness.py          # SDD: skill footer vs git-mtime
 python scripts/checks/scan_skill_quotes_match.py       # SDD: §3 quotes vs source
+python scripts/checks/build_traceability.py            # SDD: CI fails if this changes docs/traceability.md
+python scripts/checks/scan_dryrun_isolation.py         # SDD: live code never reads signals_dryrun.jsonl
 python scripts/checks/run_scan_diagnostics_check.py    # ChainScanner ↔ decide() integration
 python scripts/checks/run_journal_split_check.py       # JournalKB run_mode split
 ```
@@ -102,7 +112,7 @@ The five SDD checks (added 2026-05-15 / 2026-05-16) work together:
 
 **Tier 1 — drift detection (CI gates):**
 
-- **`scan_skill_freshness.py`** — flags any skill whose cited source was modified in git AFTER the skill's `*Last verified*` footer date. Failure means "re-verify §3 + re-stamp footer to today."
+- **`scan_skill_freshness.py`** — flags any skill whose cited source was committed AFTER the skill's `*Last verified*` footer date (UTC commit date). Any commit to a cited file counts — even one for an unrelated feature in a shared file such as `agent.py` or `strategy_presets.py` — so after every change, re-check and re-stamp each skill the check names. Failure means "re-verify §3 + re-stamp footer to today" (`TZ=UTC date -I`).
 - **`scan_skill_quotes_match.py`** — regex-checks that each §3 Reference-Python block's first code line still appears verbatim in the cited source file. Catches signature drift.
 - **`tests/conformance/`** — pytest-runnable assertions that the SKILL's documented math/behavior holds against the live implementation. Catches semantic drift the static checks can't see.
 
@@ -113,7 +123,7 @@ The five SDD checks (added 2026-05-15 / 2026-05-16) work together:
 
 **`specify_new_feature.py`** (Tier 2 scaffolding) — generates the skill stub + conformance test stub for a new feature. Forces the SDD flow (spec → failing test → code → re-stamp).
 
-All Tier 1 checks should pass on every PR. If they're failing on the current `main`, the right fix is to bring the skills back in sync — don't suppress the check.
+All Tier 1 checks should pass on every PR. If they're failing on the current `main`, the right fix is to bring the skills back in sync — don't suppress the check. **The SDD job gates the test job:** while any SDD check fails, CI never runs `pytest` at all, so a red SDD check also hides test failures. Fix a red `main` before merging anything else.
 
 If you added a verification harness, add it to `.github/workflows/ci.yml`.
 
@@ -129,7 +139,8 @@ This scan exists because the failure modes it catches are silent and expensive. 
 
 - Edit `docs/skills/README.md`'s table if you added a skill.
 - Edit `PROJECT_MANIFEST.md` if your change affects the cross-LLM handoff prompt (DTE rules, preset semantics, invariants).
-- Re-stamp the `*Last verified against repo HEAD on YYYY-MM-DD.*` footer of every skill you touched.
+- Re-stamp the `*Last verified against repo HEAD on YYYY-MM-DD.*` footer of every skill you touched, and of every skill `scan_skill_freshness.py` names, with `TZ=UTC date -I`.
+- After the final commit, run `python scripts/checks/build_traceability.py` and commit `docs/traceability.md` if it changed.
 
 ---
 
@@ -232,6 +243,7 @@ Don't import from `streamlit/` in any non-streamlit module.
 These are real bugs that have shipped or nearly shipped. Each one has a corresponding "don't" in skill 00.
 
 - **Skipping the SDLC for a "small" feature.** Silent drift is itself silent.
+- **Pushing after only `pytest` and the invariant scan.** CI also runs the three SDD checks, and they run *before* the tests. From 2026-10-21 to 2026-12-11 a drifted §3 quote failed the SDD job on every push, so the unit-test job was skipped for seven weeks while local runs looked green. Run `scripts/checks/run_ci_local.sh` instead.
 - **Adding a class-attr constant instead of a `PresetConfig` field.** Perpetuates the legacy path.
 - **Defining a shadow `_score_candidate` outside the two allowed modules.** CI invariant 2 will catch it; don't suppress the failure.
 - **Sample stdev (ddof=1) in a Z-score that's expected to use population stdev (ddof=0).** Creates a 6 % bias on small windows that's invisible in unit tests.
@@ -282,9 +294,10 @@ Copy this into your PR description and tick before requesting review. The PR tem
 - [ ] Verification harness in `scripts/checks/` if a new invariant.
 
 ### Verification
-- [ ] `pytest tests/` passes locally.
-- [ ] `python scripts/checks/scan_invariant_check.py` exits 0.
-- [ ] Other relevant `scripts/checks/*.py` pass locally.
+- [ ] `scripts/checks/run_ci_local.sh` passes locally (invariants, SDD quote / freshness / traceability / dry-run checks, `pytest tests/`, smoke checks).
+- [ ] Every skill named by `scan_skill_freshness.py` was re-checked, not just re-stamped.
+- [ ] `docs/traceability.md` regenerated after the final commit and committed if it changed.
+- [ ] Code runs on Python 3.11 (CI's floor): no PEP 701 f-strings (same quote nested inside an f-string, backslashes or comments in f-string expressions).
 ```
 
 A PR that omits the checklist will be returned without review.
@@ -297,7 +310,7 @@ If you're reviewing a PR, your job is to verify the contributor followed §1 —
 
 1. **Skill files updated?** If the diff touches `trading_agent/foo.py` lines cited in `docs/skills/NN_*.md` §3, the skill must change in the same PR.
 2. **Cross-cutting hooks honoured?** Cross-reference the §1 step 2 table with the diff's file list.
-3. **Invariant scan output included?** PR description should show the green output, or CI should.
+3. **CI green?** The PR description shows `run_ci_local.sh` passing, or the CI run is green — including the SDD job, which gates the tests.
 4. **Tests cover §4 of the skill?** If the skill lists 5 edge cases and the PR adds 3 unit tests, ask why.
 5. **Convention compliance?** Frozen dataclasses, sentinel pattern, no new class-attr constants.
 
@@ -313,4 +326,4 @@ Reviewers should not approve a PR that skips the SDLC, even if the diff "looks f
 
 ---
 
-*Last updated: 2026-05-06 against repo HEAD. Mirrors [`docs/skills/00_sdlc_and_conventions.md`](docs/skills/00_sdlc_and_conventions.md).*
+*Last updated: 2026-12-11 against repo HEAD. Mirrors [`docs/skills/00_sdlc_and_conventions.md`](docs/skills/00_sdlc_and_conventions.md).*

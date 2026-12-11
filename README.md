@@ -1,6 +1,6 @@
 # Defined-Risk Options Agent
 
-An autonomous options agent (repo and services: `trading-agent`) that trades defined-risk options playbooks on an Alpaca paper account — credit spreads when premium pays, debit spreads and calendars when it doesn't, an oversold-bounce and a vol-band bull put, same-day (0DTE) SPY momentum debits, a LEAPS sleeve that buys quality stocks and ETFs off their 52-week lows, and operator-approved Wheel legs. Primary goal: **capital preservation** — every trade has a known, capped maximum loss. See [Strategies at a Glance](#strategies-at-a-glance).
+An autonomous options agent (repo and services: `trading-agent`) that trades defined-risk options playbooks on an Alpaca paper account — credit spreads when premium pays, debit spreads and calendars when it doesn't, an oversold-bounce and a vol-band bull put, same-day (0DTE) SPY / QQQ / IWM momentum debits, a LEAPS sleeve that buys quality stocks and ETFs off their 52-week lows, and operator-approved Wheel legs. Primary goal: **capital preservation** — every trade has a known, capped maximum loss. See [Strategies at a Glance](#strategies-at-a-glance).
 
 ## Contents
 
@@ -61,7 +61,7 @@ After-hours behaviour: exits cleanly before 9:25 AM ET, after 4:05 PM ET (1:05 P
 | **Bounce bull put** | Bearish, RSI < 30, vol rank ≥ 30, price reclaims its 5-day high | Bull put below the 10-day low | as above | as credit spreads | [58](docs/skills/58_market_state_playbook.md) |
 | **Vol-band bull put** | No other plan valid, SPY / QQQ / IWM, vol rank 50–80 (CAUTION allowed above SMA-200) | 0.25Δ, 14 DTE, ≤ 2 % wide | as above | 30 % profit target, stops as credit spreads | [70](docs/skills/70_vol_band_bull_put.md) |
 | **Debit spreads & calendars** | Bearish (put debit, any vol) or low-vol fallback (call debit / calendar) | ≈ 0.50Δ long leg, one width step; debit ≤ mid × 1.05, reward/risk ≥ 1 | as above | 50 % of the debit target and stop, DTE safety, trend-change exit | [59](docs/skills/59_debit_spreads_calendars.md) |
-| **Same-day momentum (0DTE)** | SPY, every day (VIX floor off on paper), slots 11:00 / 12:30 / 14:00 ET on paper (10:00 dropped 2026-11-30), only when the last 30 min confirm the move since 09:35; outside the market-state gate | ≈ ATM $5 call or put debit vertical in the direction of the move | 1 contract, ≤ 1 % of equity; one position at a time | ±50 % of the debit (no debounce), forced close 15:25 ET (12:25 on half days) | [72](docs/skills/72_same_day_momentum.md) |
+| **Same-day momentum (0DTE)** | SPY, QQQ, IWM in that order, every day (VIX floor off on paper), slots 11:00 / 12:30 / 14:00 ET on paper (10:00 dropped 2026-11-30), only when the last 30 min moved ≥ 0.05 % with the move since 09:35; outside the market-state gate | ≈ ATM call or put debit vertical 0.68 % of spot wide in the direction of the move; skipped below 15 % of the width | 1 contract, ≤ 1 % of equity each; at most 2 open, one per ticker | ±50 % of the debit (no debounce), forced close 15:25 ET (12:25 on half days) | [72](docs/skills/72_same_day_momentum.md) |
 | **LEAPS sleeve** | Once a day at 15:40 ET: a quality stock (fundamentals and estimates intact) or a price-only ETF making a confirmed turn off its 52-week low | Deep ITM LEAPS call (Δ ≈ 0.75, 9–18 months), else a call debit spread | LEAPS ≤ 10 %, spread ≤ 5 % of equity; ≤ 2 positions, ≤ 20 % total, outside the agent's risk budget | Base low − 8 % stop, ≤ 60 DTE (spread 30), a year held, spread at 90 % of width — no fixed profit target | [67 §6](docs/skills/67_quality_at_lows_sleeve.md) |
 | **Wheel** (operator-approved) | `/propose` → `executor_promote`, CSP paused in CAUTION / DEFENSIVE / CAPITULATION | Cash-secured put / covered call | collateral ≤ 40 % of equity | 50 % of credit, CSP \|Δ\| ≥ 0.45 stop, assignment accepted | [40](docs/skills/40_long_term_options_evaluator.md), [55](docs/skills/55_pending_orders_promotion.md) |
 
@@ -104,7 +104,7 @@ Each cycle runs two stages sequentially: monitor existing positions first, then 
 
 ## Strategy Selection
 
-*Current as of 2026-11-28 (backlog phases 1–5, the 2026-10-13 plan of record, skills 58–72).* Every cycle the agent first rates the **whole market**, then plans each ticker through a strict priority order, then gates the plan. Two playbooks run beside this per-ticker plan: the same-day momentum stage (before the market-state gate) and the once-a-day LEAPS sleeve (its own timer) — see the end of this section.
+*Current as of 2026-12-11 (backlog phases 1–5, the 2026-10-13 plan of record, skills 58–72).* Every cycle the agent first rates the **whole market**, then plans each ticker through a strict priority order, then gates the plan. Two playbooks run beside this per-ticker plan: the same-day momentum stage (before the market-state gate) and the once-a-day LEAPS sleeve (its own timer) — see the end of this section.
 
 **0 · Market risk state (skill 58).** SPY vs its 20/50/200-day averages, SPY RSI, VIX, VIX/VIX3M and equity-ETF breadth → `NORMAL / CAUTION / DEFENSIVE / CAPITULATION / RECOVERY`. It sets a size multiplier (1.0 / 0.5 / 0.25 / 0, 0.5 in RECOVERY) and which strategy families may open; CAPITULATION skips all new entries. Exits are never gated.
 
@@ -145,7 +145,7 @@ The playbook table behind rows 4–6 (trend × volatility × RSI → playbook) l
 
 **Vol-band bull put (skill 70).** When no other plan is valid on SPY / QQQ / IWM and the vol rank is in [50, 80): a 0.25Δ, 14 DTE bull put up to 2 % of spot wide, judged by its own C/W floor, with a 30 % profit target; allowed in CAUTION while SPY is above its 200-day average.
 
-**Same-day momentum (skill 72).** At 11:00, 12:30 and 14:00 ET on the paper preset (the 10:00 default slot is dropped — its confirmation only repeats the open move; one attempt each, 20-minute window) the agent buys a ≈ ATM $5 SPY 0DTE debit vertical in the direction of SPY's move since 09:35 — spot from put–call parity on the option quotes — but only when the last 30 minutes moved the same way (`same_day_confirm_min`). 1 contract, ≤ 1 % of equity, $0.03 entry slippage allowance, one same-day position at a time, its own hourly entry limit. Target and stop at 50 % of the debit act on the first cycle; forced close at 15:25 ET (35 min before an early close). It runs outside the market-state gate and the HighIV block (nothing is held overnight); the trading halt and total-risk cap still apply. On the agent's logged 0DTE quotes (Nov 9–27, 52 trades) the confirmed entries made +0.22 per $ risked and the unconfirmed −0.11; the VIX floor is 0 on paper to test both regimes.
+**Same-day momentum (skill 72).** At 11:00, 12:30 and 14:00 ET on the paper preset (the 10:00 default slot is dropped — its confirmation only repeats the open move; one attempt each, 20-minute window) the agent buys a ≈ ATM 0DTE debit vertical, 0.68 % of spot wide, on SPY, QQQ and IWM in that order, in the direction of each one's move since 09:35 — spot from put–call parity on the option quotes — but only when the last 30 minutes moved the same way by at least 0.05 % of spot (`same_day_confirm_min`, `same_day_confirm_min_move_pct`). 1 contract, ≤ 1 % of equity each, at most 2 open (one per ticker); the entry may pay natural + max($0.03, 8 % of natural), and a debit under 15 % of the width is skipped. Target and stop at 50 % of the debit (judged at mid) act on the first cycle; same-day exits run first in the cycle with a 5-second close-ladder step; forced close at 15:25 ET (35 min before an early close). It runs outside the market-state gate and the HighIV block (nothing is held overnight); the trading halt and total-risk cap still apply. Every slot row also records the prior session's gamma wall, the age of the day's low / high and the TWAP / VWAP alignment — record-only, for the 12-21 review (backlog §17–18). Research: `research_credit_vol.md` §10–21 — the confirmation made +0.22 per $ risked vs −0.11 unconfirmed on the first 52 logged trades; dynamic entry timing and trailing exits both tested worse than the fixed slots and ±50 % exits.
 
 **LEAPS sleeve (skill 67 §6).** After the 15:40 ET quality-at-lows scan, a `turn` / `confirmed` row buys a deep ITM LEAPS call (Δ ≈ 0.75, 9–18 months) when one contract fits `leaps_sleeve_leaps_pct` (10 %) of equity, otherwise a call debit spread within `leaps_sleeve_spread_pct` (5 %); at most 2 positions and 20 % of equity, a 30-day cool-down after an exit. Stocks need intact fundamentals and estimates and a non-fundamental drop cause; SPY, QQQ, IWM, DIA, XLF, XLE, XLK, XLV, XLI and SMH join price-only. Exits run once a day on the underlying close: 8 % under the base low, ≤ 60 DTE (spread 30), a year held, or a spread at 90 % of its width. There is no fixed profit target — on real SPY / QQQ / IWM chains 2008–2025 a +50 % premium target averaged +4 % per trade, holding with the stop +34 % (research §13). The cycle monitor, profit trail and total-risk budget leave these positions alone.
 
@@ -312,19 +312,27 @@ decision_engine.decide()    ← pure scoring entrypoint (no I/O)
 2. **Cursor-bound port.** `HistoricalPort` raises `LookaheadError` if any code path tries to read a bar past `now_t`. Removes a class of "future leakage" bugs by construction.
 3. **Separate journal files.** Live writes `trade_journal/signals_live.jsonl`; backtest writes `trade_journal/signals_backtest.jsonl`. The LLM analyst corpus and the live-monitor diagnostics panel deliberately read only the live file so synthetic backtest counterfactuals can't bias guardrail recommendations. `JournalKB.__init__` accepts `run_mode={"live","backtest"}`; an unknown value raises `ValueError`.
 
-**Smoke checks** (run in CI; see `scripts/checks/README.md`):
+**CI checks** (`.github/workflows/ci.yml`; see `scripts/checks/README.md`). Run every one of them locally, in CI's order, before each push:
+
+```bash
+scripts/checks/run_ci_local.sh            # invariants → SDD checks → pytest → smoke checks
+scripts/checks/run_ci_local.sh --quick    # the static gates only (seconds)
+```
+
+The individual steps:
 
 ```bash
 python3 scripts/checks/scan_invariant_check.py                # AST invariants
 python3 scripts/checks/scan_skill_quotes_match.py             # SDD §3 quotes vs source
-python3 scripts/checks/scan_skill_freshness.py                # SDD footer date vs git-mtime
-python3 scripts/checks/build_traceability.py                  # SDD coverage matrix refresh
+python3 scripts/checks/scan_skill_freshness.py                # SDD footer date vs git commit date
+python3 scripts/checks/build_traceability.py                  # SDD coverage matrix (CI fails if it changes)
+python3 scripts/checks/scan_dryrun_isolation.py               # live code never reads the dry-run journal
+pytest tests/                                                 # full suite, incl. tests/conformance/
 python3 scripts/checks/run_scan_diagnostics_check.py          # ChainScanner + decide() integration
 python3 scripts/checks/run_journal_split_check.py             # JournalKB run_mode split
-pytest tests/conformance/                                     # SDD documented-behavior tests
 ```
 
-All must pass before any change to scoring, pricing, or floor logic ships. The three SDD checks (`scan_skill_quotes_match`, `scan_skill_freshness`, `build_traceability`) catch spec-vs-code drift at CI time — see [Spec-Driven Development](#spec-driven-development-sdd) below. (The legacy `run_unified_backtest_check.py` and `run_live_vs_backtest_parity_check.py` were retired with the May 2026 backtest rewrite — live ↔ backtest parity is now structural since the backtest package wires through `decide()` directly.)
+All must pass before any push to `main`. The SDD steps run before the tests, so a failing SDD check also stops the test job from running at all — from 2026-10-21 to 2026-12-11 a drifted skill quote kept the unit tests out of CI for seven weeks. The three SDD checks (`scan_skill_quotes_match`, `scan_skill_freshness`, `build_traceability`) catch spec-vs-code drift at CI time — see [Spec-Driven Development](#spec-driven-development-sdd) below. (The legacy `run_unified_backtest_check.py` and `run_live_vs_backtest_parity_check.py` were retired with the May 2026 backtest rewrite — live ↔ backtest parity is now structural since the backtest package wires through `decide()` directly.)
 
 ### Backtest Pricing Model
 
@@ -699,6 +707,7 @@ python -m trading_agent.agent --env /path/to/.env
 # tests
 python run_tests.py                        # full repo suite
 pytest tests/ -v                           # equivalent
+scripts/checks/run_ci_local.sh             # everything CI runs — use before every push
 ```
 
 After-hours: exits cleanly before 9:25 AM ET, after 4:05 PM ET, and on weekends. Override with `FORCE_MARKET_OPEN=true`.
@@ -767,7 +776,7 @@ trading-agent/
 │   ├── vol_surface.py                # Daily per-ticker skew / term-structure snapshot (skill 66)
 │   ├── quality_lows.py               # Quality-at-lows scan: 52-week-low stages, fundamentals, priced structures (skill 67)
 │   ├── leaps_sleeve.py               # LEAPS sleeve: trades the scan's turns, daily exits (skill 67 §6)
-│   ├── same_day_momentum.py          # Same-day 0DTE SPY momentum debit helpers (skill 72)
+│   ├── same_day_momentum.py          # Same-day 0DTE SPY / QQQ / IWM momentum debit helpers (skill 72)
 │   ├── intraday_chain_log.py         # 0–1 DTE chain snapshots for research (skill 69)
 │   ├── session_brief.py              # 09:00 pre-market brief, 16:20 plan for tomorrow (skill 71)
 │   ├── macro_calendar.py / macro_vol_gates.py  # FOMC/CPI/NFP dates, macro-event + IV/RV entry gates (skill 68)
@@ -932,7 +941,7 @@ Debit scans also carry `diagnostics.ladder_candidate` (2026-10-16, backlog C1): 
 
 This project follows a Spec-Driven Development workflow: every architectural concept is documented as an atomic "skill" file before the corresponding code is shipped, and CI verifies the spec and code never drift apart. CI gates plus local checks and two workflow helpers enforce this mechanically (full list: [`scripts/checks/README.md`](scripts/checks/README.md)).
 
-**Where the specs live.** Each concept is one file under `docs/skills/NN_short_name.md` (currently 58 skills, numbered 00–66). The format is fixed: theory → math → reference Python (quoted verbatim from source) → edge cases → cross-references → footer dated to the last verification. `CLAUDE.md` documents the SDLC contract; `CONTRIBUTING.md` operationalises it into commands.
+**Where the specs live.** Each concept is one file under `docs/skills/NN_short_name.md` (currently 64 skills, numbered 00–72). The format is fixed: theory → math → reference Python (quoted verbatim from source) → edge cases → cross-references → footer dated to the last verification. `CLAUDE.md` documents the SDLC contract; `CONTRIBUTING.md` operationalises it into commands.
 
 **The CI gates** (`.github/workflows/ci.yml` runs all of them on every push):
 
@@ -940,10 +949,10 @@ This project follows a Spec-Driven Development workflow: every architectural con
 |---|---|
 | `scan_invariant_check.py` | AST-level architectural invariants (C/W formula parity, no shadow scorers, backtest wires through `decide()`) |
 | `scan_skill_quotes_match.py` | Every skill's §3 first code-line still appears verbatim in the cited source. Catches signature drift. |
-| `scan_skill_freshness.py` | Every skill's footer date ≥ the git-mtime of every cited source file. Catches forgotten footer re-stamps. |
+| `scan_skill_freshness.py` | Every skill's footer date ≥ the last commit date (UTC) of every cited source file. Catches forgotten footer re-stamps — any commit to a cited file, even an unrelated one, needs the skill re-checked and re-stamped (`TZ=UTC date -I`). |
 | `scan_dryrun_isolation.py` | Production code never reads `signals_dryrun.jsonl`. |
 | `build_traceability.py` + `git diff --exit-code` | The skill ↔ source ↔ test coverage matrix at `docs/traceability.md` is in sync with the repo. |
-| `pytest tests/conformance/` | Documented math/behavior is asserted against the live implementation for skills 03, 04, 17, 29 (back-fill in progress). |
+| `pytest tests/` (3.11 / 3.12 / 3.14) | The full suite, including `tests/conformance/` (documented math/behavior asserted against the live implementation). Runs only after the gates above pass. |
 
 **The two workflow helpers** (run on demand, not gates):
 
@@ -956,4 +965,4 @@ This project follows a Spec-Driven Development workflow: every architectural con
 
 **The principle.** Specs are the source of truth. When the code says one thing and the spec says another, the question is "did the spec change?" — not "is the spec wrong?". This inversion is what makes the whole pipeline work, and what catches the kind of subtle drift that produced the 2026-05-15 GLD dashboard incident (see [skill 28's §4](docs/skills/28_position_monitor_spread_grouping.md) for that worked example).
 
-For the rationale, the war story, and the full toolchain in one place, see `CONTRIBUTING.md` Step 5.
+Run all of it locally with `scripts/checks/run_ci_local.sh` before pushing. For the rationale, the war story, and the full toolchain in one place, see `CONTRIBUTING.md` Step 5.
