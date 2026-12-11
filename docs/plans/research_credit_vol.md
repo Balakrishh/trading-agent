@@ -455,3 +455,29 @@ By slot: 11:00 90 % / +0.45 (n 20), 12:30 82 % / +0.34 (11), 14:00 62 % / +0.33 
 
 Shipped: journal fields only (`day_extreme`, `day_extreme_age_min`, `day_extreme_dist_pct`; skill 72 §4). Decisions at the 12-21 review (agent_backlog.md §18).
 
+## 21. External feedback on the same-day rules: exits, stops, entry gates (2026-12-11)
+
+`scripts/research/same_day_exit_gate_checks.py` — live slot rules on the intraday chain log through 12-11 (45 trades; SPY, QQQ, IWM), natural fills, every variant on the same trades. Prompted by an outside review proposing trailing exits, a debounced / underlying-confirmed stop, gamma-regime widths, VWAP and minimum-move gates.
+
+**Exits** (n 45):
+
+| exit | win | per $ | total | days + | halves per $ |
+|---|---|---|---|---|---|
+| live ±50 % at mid | 76 % | +0.30 | +$1,841 | 18/21 | +0.36 / +0.26 |
+| stop after 2 snapshots at −50 % | 76 % | +0.29 | +$1,807 | 18/21 | |
+| stop after 3 snapshots | 76 % | +0.29 | +$1,800 | 17/21 | |
+| trail: arm +50 %, give back 20 pt, floor +30 % | 76 % | +0.22 | +$1,399 | 16/21 | |
+| trail: arm +50 %, give back 15 pt, floor +35 % | 76 % | +0.24 | +$1,512 | 16/21 | |
+| trail: arm +50 %, give back 40 pt, floor +50 % | 76 % | +0.23 | +$1,407 | 16/21 | +0.31 / +0.18 |
+| no target (stop −50 %, close 15:25) | 60 % | **+0.36** | **+$2,234** | 12/21 | +0.43 / +0.32 |
+
+- Of 9 stops, 2 later got back to 0 % at mid and 1 to +50 %: the stops are real moves, not quote noise. The stop is already judged at mid.
+- Of 33 target hits, 21 later traded ≥ +100 % at mid and 9 ≥ +150 %, but 8 were below 0 % by 15:25. Trails are shaken out by ~20-point swings and pay natural on the exit.
+- Holding to 15:25 beats the fixed +50 % in both halves (as in §13, now with QQQ / IWM), at the cost of far fewer positive days.
+
+**Entry gates** (live exits): move since 09:35 ≥ 0.15 % +0.31 per $ (43 trades), ≥ 0.25 % +0.30 (41), ≥ 0.35 % +0.33 (38) — 41 of 45 trades already exceed 0.15 %, no consistent gain. Spot on the trade's side of the time-weighted average since 09:35: +0.33 per $, +$1,954 (43 trades; 41 of 45 already aligned). The chain log has no volume, so real VWAP is untested.
+
+**Not testable now:** gamma-regime widths — since November SPY was short gamma on 23 of 28 days, QQQ 24/28, IWM 27/28. Opening-range levels: no effect on 10 years of SPY bars (§16).
+
+Shipped: journal fields `twap_since_ref`, `twap_aligned`, `session_vwap`, `vwap_aligned` (skill 72 §4), next to the 12-07 day-extreme fields. Decisions at the 12-21 review (agent_backlog.md §17, §18).
+
