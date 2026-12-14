@@ -43,6 +43,7 @@ All open items below, grouped by theme and ordered. Older sections keep the hist
 - [ ] **D5 Trade repair advisor** (§8).
 - [ ] **D6 Same-day: hold past +50 % while momentum agrees** (§17). Replay study first; decide at the 12-21 review or later. *Parked 2026-12-07.*
 - [ ] **D7 Same-day entry timing: stale-extreme skip, the 14:00 slot, dynamic timing** (§18). Journal fields live 2026-12-11; decide at the 12-21 review.
+- [ ] **D8 Same-day close fills in a fast market** (§19): a re-quoted atomic rung before the per-leg fallback, and `close_fill_debit` on per-leg closes. Decide at the 12-21 review.
 
 ### E. Gates that block good trades
 - [ ] **E1 Breadth from the 11 sector SPDRs** (§7) — CAUTION 3 sessions on 4 of 8 tickers with VIX 15. *Checked 2026-10-26 (§13): over the six CAUTION sessions to 10-23 the SPDRs read 36–64 % (45 % vs the watchlist's 43 % on 10-23) and SPY < SMA-50 / VIX term were independent reasons — no change; reopen only if CAUTION rests on breadth alone.*
@@ -364,6 +365,17 @@ From the week's learnings (`docs/plans/journal_learnings.md`, −$760 on 6 close
 - [ ] **18.8 SPY and QQQ as one bet.** With cap 2, both slots usually go to SPY + QQQ in the same direction; every losing day since 12-07 lost on both. Compare cap 2 vs one of SPY / QQQ + IWM vs a half-size second position.
 - [ ] **18.9 Parked from the 12-11 outside review:** gamma-regime width / target (almost no long-gamma days yet), scaling out in tranches (needs ≥ 2 contracts), stop debounce (no gain), minimum move since 09:35 (no gain), opening-range gate (no effect, §16).
 - [ ] **18.5 Dynamic timing (parked).** After ~60+ logged days, test out of sample. Breakout triggers (new day extreme) lose; the candidate is a pullback-then-resume trigger. Re-run `same_day_entry_timing_study.py` first.
+
+## 19. Same-day close fills in a fast market (added 2026-12-13)
+
+**What happened.** Two of the 24 same-day closes from 11-27 to 12-11 fell back to the per-leg close, both QQQ in a fast tape:
+- **12-09, 14:04 ET stop.** The mleg went out at −0.85, then −0.84, and neither filled in 5 s. Per-leg market orders bought back the short 658C at $0.49 first, then sold the long 654C at $1.25. Realized −$94, which matches the journal.
+- **12-07, 15:26 forced close.** The mleg went out at −0.88, then −0.87, and neither filled. Per-leg got $0.78. Realized −$35, which matches the journal.
+
+**Cause.** Every rung is priced from one quote fetched before the first order. QQQ fell ~$2 in 2.5 min on 12-09, so by the time each rung was live the quote was stale. The per-leg fills match Alpaca's 1-min bars, so the fallback got the market price. The $8–9 gap versus the first quote was market movement, not a fill cost. The per-leg order was safe (short leg bought back first).
+
+- [ ] **19.1 Re-quoted final mleg rung (12-21 review).** When the stop or forced-close ladder ends unfilled, re-fetch quotes and send one more mleg at the fresh natural, less the entry slip (max($0.03, 8 %)), before the per-leg fallback. This keeps the close atomic: no leg risk and no risk of a refused DELETE like 2026-10-14. It does not apply to profit-target ladders, which are never urgent and stay deferred. Skills 72 §4, 17 and 59; test both the unfilled and the filled re-quote paths.
+- [ ] **19.2 `close_fill_debit` on per-leg closes.** The journal leaves it `null` when the per-leg path closes the spread, although `pl_source` is `fill` and the P&L is right. Derive it from the leg fill prices (12-09: 1.25 − 0.49 = −0.76) so every close row carries a fill price.
 
 ## 6. Full playbook — trade every market condition (plan agreed 2026-10-01; start Friday)
 
